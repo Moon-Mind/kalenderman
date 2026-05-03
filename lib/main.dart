@@ -10,9 +10,12 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'package:caldav/caldav.dart' as cd;
-import 'package:icalendar_parser/icalendar_parser.dart';
+import 'package:googleapis/calendar/v3.dart' as gcal;
+import 'package:googleapis_auth/auth_io.dart';
 import 'package:http/http.dart' as http;
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:url_launcher/url_launcher.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -108,11 +111,14 @@ class _MainDashboardState extends State<MainDashboard> {
   bool _isLoading = false;
   bool _showCompleted = true;
   int _lookaheadDays = 182;
-  String _caldavUrl = "https://apidata.googleusercontent.com/caldav/v2/";
-  String _caldavUser = "";
-  String _caldavPassword = "";
-  bool _caldavEnabled = false;
-  List<Event> _caldavEvents = [];
+  List<Event> _googleCalendarEvents = [];
+
+  AuthClient? _googleAuthClient;
+  AccessCredentials? _googleCredentials;
+  String? _googleUserEmail;
+  final http.Client _baseHttpClient = http.Client();
+  DateTime? _lastGoogleSync;
+  static const Duration _minSyncInterval = Duration(minutes: 5);
 
   @override
   void initState() {
@@ -120,11 +126,18 @@ class _MainDashboardState extends State<MainDashboard> {
     _loadData();
   }
 
+  @override
+  void dispose() {
+    _googleAuthClient?.close();
+    _baseHttpClient.close();
+    super.dispose();
+  }
+
   Future<void> _loadData() async {
     await _loadSettings();
     await _loadTasks();
     await _fetchLocalEvents();
-    await _fetchCalDavEvents();
+    await _restoreGoogleSession();
   }
 
   Future<void> _loadSettings() async {
@@ -133,10 +146,6 @@ class _MainDashboardState extends State<MainDashboard> {
       _showCompleted = prefs.getBool('settings_show_completed') ?? true;
       _lookaheadDays = prefs.getInt('settings_lookahead') ?? 182;
       _selectedCalendarIds = (prefs.getStringList('settings_selected_calendars') ?? []).toSet();
-      _caldavUrl = prefs.getString('caldav_url') ?? "https://apidata.googleusercontent.com/caldav/v2/";
-      _caldavUser = prefs.getString('caldav_user') ?? "";
-      _caldavPassword = prefs.getString('caldav_password') ?? "";
-      _caldavEnabled = prefs.getBool('caldav_enabled') ?? false;
     });
   }
 
@@ -145,10 +154,7 @@ class _MainDashboardState extends State<MainDashboard> {
     await prefs.setBool('settings_show_completed', _showCompleted);
     await prefs.setInt('settings_lookahead', _lookaheadDays);
     await prefs.setStringList('settings_selected_calendars', _selectedCalendarIds.toList());
-    await prefs.setString('caldav_url', _caldavUrl);
-    await prefs.setString('caldav_user', _caldavUser);
-    await prefs.setString('caldav_password', _caldavPassword);
-    await prefs.setBool('caldav_enabled', _caldavEnabled);
+    _lastGoogleSync = null;
   }
 
   Future<void> _loadTasks() async {
@@ -169,7 +175,159 @@ class _MainDashboardState extends State<MainDashboard> {
     _updateWidget();
   }
 
+  Future<void> _restoreGoogleSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String? tokenJson = prefs.getString('google_credentials');
+    if (tokenJson == null) return;
+
+    final clientIdStr = dotenv.env['GOOGLE_CLIENT_ID'];
+    if (clientIdStr == null || clientIdStr.isEmpty || clientIdStr == 'your_client_id_here') return;
+
+    try {
+      final credentials = AccessCredentials.fromJson(jsonDecode(tokenJson));
+      final authClient = authenticatedClient(_baseHttpClient, credentials);
+
+      final calendarApi = gcal.CalendarApi(authClient);
+      await calendarApi.calendarList.list(maxResults: 1);
+
+      final email = await _tryGetUserEmail(authClient);
+
+      if (mounted) {
+        setState(() {
+          _googleAuthClient = authClient;
+          _googleCredentials = credentials;
+          _googleUserEmail = email;
+        });
+        await _fetchGoogleCalendarEvents();
+      }
+    } catch (e) {
+      debugPrint("Google Session wiederherstellen fehlgeschlagen: $e");
+      await _clearGoogleSession();
+    }
+  }
+
+  Future<String?> _tryGetUserEmail(AuthClient client) async {
+    try {
+      final response = await client.get(
+        Uri.parse('https://www.googleapis.com/oauth2/v2/userinfo'),
+      ).timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final info = jsonDecode(response.body);
+        return info['email'] as String?;
+      }
+    } catch (e) {
+      debugPrint("User info fetch failed: $e");
+    }
+    return null;
+  }
+
+  Future<void> _signInWithGoogle() async {
+    final clientIdStr = dotenv.env['GOOGLE_CLIENT_ID'];
+    final clientSecretStr = dotenv.env['GOOGLE_CLIENT_SECRET'];
+
+    if (clientIdStr == null || clientIdStr.isEmpty || clientIdStr == 'your_client_id_here') {
+      _showError("Bitte GOOGLE_CLIENT_ID und GOOGLE_CLIENT_SECRET in .env konfigurieren.\n\nErstelle OAuth2 'Desktop app' credentials unter:\nhttps://console.cloud.google.com/apis/credentials");
+      return;
+    }
+
+    final clientId = ClientId(clientIdStr, clientSecretStr ?? '');
+    final scopes = [gcal.CalendarApi.calendarScope];
+
+    try {
+      if (mounted) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => const Center(child: CircularProgressIndicator()),
+        );
+      }
+
+      final credentials = await obtainAccessCredentialsViaUserConsent(
+        clientId,
+        scopes,
+        _baseHttpClient,
+        (url) async {
+          final uri = Uri.parse(url);
+          debugPrint("OAuth2 URL: $uri");
+          if (await canLaunchUrl(uri)) {
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          }
+        },
+        listenPort: 8080,
+        customPostAuthPage: '''
+          <html><body style="font-family:sans-serif;text-align:center;padding:50px;background:#fff;">
+          <h2 style="color:#4285f4;">Anmeldung erfolgreich!</h2>
+          <p>Du kannst dieses Fenster schließen.</p>
+          <script>setTimeout(() => window.close(), 1500);</script>
+          </body></html>
+        ''',
+      );
+
+      final authClient = authenticatedClient(_baseHttpClient, credentials);
+      final savedPrefs = await SharedPreferences.getInstance();
+      await savedPrefs.setString('google_credentials', jsonEncode(credentials.toJson()));
+
+      final email = await _tryGetUserEmail(authClient);
+
+      if (mounted) {
+        Navigator.of(context).pop();
+        setState(() {
+          _googleAuthClient = authClient;
+          _googleCredentials = credentials;
+          _googleUserEmail = email;
+          _lastGoogleSync = null;
+        });
+        await _fetchGoogleCalendarEvents();
+      }
+    } catch (error) {
+      debugPrint("Google Sign-In Fehler: $error");
+      final msg = error.toString();
+      String friendlyError = "Google Anmeldung fehlgeschlagen";
+
+      if (msg.contains('access_denied') || msg.contains('declined')) {
+        friendlyError = "Anmeldung abgebrochen";
+      } else if (msg.contains('redirect_uri_mismatch')) {
+        friendlyError = "Redirect URI Fehler: Stelle sicher, dass die Credentials als 'Desktop app' erstellt wurden";
+      } else if (msg.contains('unauthorized_client')) {
+        friendlyError = "OAuth Client nicht konfiguriert: Aktiviere die Google Calendar API im Cloud Console";
+      } else if (msg.contains('consent_required') || msg.contains('interaction_required')) {
+        friendlyError = "OAuth Consent Screen erforderlich: Konfiguriere den Consent Screen im Cloud Console";
+      }
+
+      if (mounted) {
+        Navigator.of(context).pop();
+        _showError(friendlyError);
+      }
+    }
+  }
+
+  Future<void> _signOutFromGoogle() async {
+    await _clearGoogleSession();
+    if (mounted) {
+      setState(() {
+        _googleCalendarEvents = [];
+      });
+      _updateWidget();
+    }
+  }
+
+  Future<void> _clearGoogleSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('google_credentials');
+    _googleAuthClient?.close();
+    setState(() {
+      _googleAuthClient = null;
+      _googleCredentials = null;
+      _googleUserEmail = null;
+      _lastGoogleSync = null;
+    });
+  }
+
   Future<void> _fetchLocalEvents() async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
+      debugPrint("Lokale Kalender werden auf dieser Plattform nicht unterstützt.");
+      return;
+    }
     setState(() => _isLoading = true);
     try {
       var permissionsGranted = await _deviceCalendarPlugin.hasPermissions();
@@ -230,63 +388,83 @@ class _MainDashboardState extends State<MainDashboard> {
     }
   }
 
-  Future<void> _fetchCalDavEvents() async {
-    if (!_caldavEnabled || _caldavUser.isEmpty || _caldavPassword.isEmpty) {
-      if (mounted) setState(() => _caldavEvents = []);
+  Future<void> _fetchGoogleCalendarEvents() async {
+    if (_googleAuthClient == null) {
+      if (mounted) setState(() => _googleCalendarEvents = []);
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastGoogleSync != null && now.difference(_lastGoogleSync!) < _minSyncInterval) {
+      debugPrint("Google Calendar Sync übersprungen (zu kürzlich)");
       return;
     }
 
     try {
-      final client = cd.CalDavClient(
-        baseUrl: _caldavUrl,
-        username: _caldavUser,
-        password: _caldavPassword,
-      );
+      final calendarApi = gcal.CalendarApi(_googleAuthClient!);
+      final timeMin = DateTime.utc(now.year, now.month, now.day);
+      final timeMax = timeMin.add(Duration(days: _lookaheadDays));
 
-      final calendars = await client.getCalendars();
-      final List<Event> allCaldavEvents = [];
-      
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final lookaheadLimit = today.add(Duration(days: _lookaheadDays));
+      final calendars = await calendarApi.calendarList.list();
+      final calendarList = calendars.items ?? [];
 
-      for (var calendar in calendars) {
-        final objects = await client.getObjects(calendar.path);
-        for (var obj in objects) {
-          if (obj.data == null) continue;
-          
-          final ical = ICalendar.fromString(obj.data!);
-          for (var item in ical.data) {
-            if (item['type'] == 'VEVENT') {
-              final title = item['summary'] ?? "Unbenannt (CalDAV)";
-              final dynamic dtstartRaw = item['dtstart'];
-              
-              DateTime? start;
-              if (dtstartRaw is ICalendarDateTime) {
-                start = dtstartRaw.toDateTime();
-              } else if (dtstartRaw is String) {
-                 start = DateTime.tryParse(dtstartRaw);
-              }
+      if (_selectedCalendarIds.isEmpty && calendarList.isNotEmpty) {
+        _selectedCalendarIds = calendarList
+            .where((c) => c.id != null)
+            .map((c) => c.id!)
+            .toSet();
+        _saveSettings();
+      }
 
-              if (start != null) {
-                if (start.isAfter(today.subtract(const Duration(days: 1))) && start.isBefore(lookaheadLimit)) {
-                  final event = Event(calendar.id);
-                  event.title = title;
-                  event.start = tz.TZDateTime.from(start, tz.local);
-                  allCaldavEvents.add(event);
-                }
-              }
-            }
+      final List<Event> allGoogleEvents = [];
+
+      for (var cal in calendarList) {
+        if (cal.id == null || !_selectedCalendarIds.contains(cal.id)) continue;
+
+        final events = await calendarApi.events.list(
+          cal.id!,
+          timeMin: timeMin,
+          timeMax: timeMax,
+          singleEvents: true,
+          orderBy: 'startTime',
+        );
+
+        final items = events.items ?? [];
+        for (var gEvent in items) {
+          final event = Event(cal.id);
+          event.eventId = gEvent.id;
+          event.title = gEvent.summary ?? "Unbenannt";
+
+          if (gEvent.start?.dateTime != null) {
+            event.start = tz.TZDateTime.from(gEvent.start!.dateTime!, tz.local);
+          } else if (gEvent.start?.date != null) {
+            event.start = tz.TZDateTime.from(gEvent.start!.date!, tz.local);
           }
+
+          if (gEvent.end?.dateTime != null) {
+            event.end = tz.TZDateTime.from(gEvent.end!.dateTime!, tz.local);
+          } else if (gEvent.end?.date != null) {
+            event.end = tz.TZDateTime.from(gEvent.end!.date!, tz.local);
+          }
+
+          event.description = gEvent.description;
+          event.location = gEvent.location;
+          allGoogleEvents.add(event);
         }
       }
-      
+
+      allGoogleEvents.sort((a, b) => a.start!.compareTo(b.start!));
+
       if (mounted) {
-        setState(() => _caldavEvents = allCaldavEvents);
+        setState(() => _googleCalendarEvents = allGoogleEvents);
+        _lastGoogleSync = now;
         _updateWidget();
       }
     } catch (e) {
-      debugPrint("CalDAV Fehler: $e");
+      debugPrint("Google Calendar Fehler: $e");
+      if (mounted) {
+        _showError("Google Calendar Sync fehlgeschlagen: $e");
+      }
     }
   }
 
@@ -297,7 +475,7 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   void _updateWidget() {
-    final List<dynamic> timeline = [..._tasks.where((t) => !t.isDone), ..._events, ..._caldavEvents];
+    final List<dynamic> timeline = [..._tasks.where((t) => !t.isDone), ..._events, ..._googleCalendarEvents];
     timeline.sort((a, b) {
       DateTime dateA = a is Event ? a.start!.toLocal() : (a as TaskItem).dueDate;
       DateTime dateB = b is Event ? b.start!.toLocal() : (b as TaskItem).dueDate;
@@ -339,7 +517,7 @@ class _MainDashboardState extends State<MainDashboard> {
         HomeWidget.saveWidgetData<String>('days_$i', daysText);
         HomeWidget.saveWidgetData<String>('title_$i', title);
         HomeWidget.saveWidgetData<String>('date_$i', dateText);
-        HomeWidget.saveWidgetData<String>('color_$i', '#${urgencyColor.value.toRadixString(16).padLeft(8, '0')}');
+        HomeWidget.saveWidgetData<String>('color_$i', '#${urgencyColor.toARGB32().toRadixString(16).padLeft(8, '0')}');
       } else {
         HomeWidget.saveWidgetData<String>('title_$i', null);
       }
@@ -436,7 +614,7 @@ class _MainDashboardState extends State<MainDashboard> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setSettingsState) {
-            return Padding(
+            return SingleChildScrollView(
               padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom, left: 16, right: 16, top: 16),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -499,47 +677,73 @@ class _MainDashboardState extends State<MainDashboard> {
                   )),
                   const Divider(),
                   ExpansionTile(
-                    title: const Text("Google CalDAV Sync (Erweitert)", style: TextStyle(fontWeight: FontWeight.bold)),
+                    initiallyExpanded: _googleCredentials != null,
+                    title: const Text("Google Kalender Sync", style: TextStyle(fontWeight: FontWeight.bold)),
                     children: [
-                      SwitchListTile(
-                        title: const Text("CalDAV Aktivieren"),
-                        value: _caldavEnabled,
-                        onChanged: (v) {
-                          setSettingsState(() => _caldavEnabled = v);
-                          setState(() => _caldavEnabled = v);
-                          _saveSettings();
-                          if (v) _fetchCalDavEvents();
-                        },
-                      ),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            TextField(
-                              decoration: const InputDecoration(labelText: "Server URL"),
-                              controller: TextEditingController(text: _caldavUrl),
-                              onChanged: (v) => _caldavUrl = v,
-                            ),
-                            TextField(
-                              decoration: const InputDecoration(labelText: "E-Mail / Benutzername"),
-                              controller: TextEditingController(text: _caldavUser),
-                              onChanged: (v) => _caldavUser = v,
-                            ),
-                            TextField(
-                              decoration: const InputDecoration(labelText: "App-Passwort"),
-                              obscureText: true,
-                              controller: TextEditingController(text: _caldavPassword),
-                              onChanged: (v) => _caldavPassword = v,
-                            ),
-                            const SizedBox(height: 8),
-                            ElevatedButton(
-                              onPressed: () {
-                                _saveSettings();
-                                _fetchCalDavEvents();
-                              },
-                              child: const Text("Synchronisieren"),
-                            ),
-                            const SizedBox(height: 16),
+                            if (_googleCredentials == null) ...[
+                              const Text(
+                                "Melde dich mit deinem Google Konto an, um deine Google Kalender zu synchronisieren.",
+                                style: TextStyle(fontSize: 12, color: Colors.grey),
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton.icon(
+                                  onPressed: () async {
+                                    await _signInWithGoogle();
+                                    setSettingsState(() {});
+                                  },
+                                  icon: const Icon(Icons.login),
+                                  label: const Text("Mit Google anmelden"),
+                                ),
+                              ),
+                            ] else ...[
+                              Row(
+                                children: [
+                                  const CircleAvatar(
+                                    radius: 16,
+                                    backgroundColor: Colors.blue,
+                                    child: Icon(Icons.account_circle, color: Colors.white),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(_googleUserEmail ?? "Google Konto"),
+                                        const Text("Verbunden", style: TextStyle(fontSize: 12, color: Colors.green)),
+                                      ],
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      await _signOutFromGoogle();
+                                      setSettingsState(() {});
+                                    },
+                                    icon: const Icon(Icons.logout, size: 16),
+                                    label: const Text("Abmelden"),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                "Google Kalender werden automatisch synchronisiert.",
+                                style: TextStyle(fontSize: 12, color: Colors.grey),
+                              ),
+                              if (_lastGoogleSync != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    "Letzte Sync: ${DateFormat('HH:mm', 'de_DE').format(_lastGoogleSync!)}",
+                                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                  ),
+                                ),
+                            ],
                           ],
                         ),
                       ),
@@ -614,7 +818,7 @@ class _MainDashboardState extends State<MainDashboard> {
     final List<dynamic> timeline = [
       ..._tasks.where((t) => _showCompleted || !t.isDone),
       ..._events,
-      ..._caldavEvents
+      ..._googleCalendarEvents
     ];
     timeline.sort((a, b) {
       DateTime dateA = a is Event ? a.start!.toLocal() : (a as TaskItem).dueDate;
@@ -627,7 +831,7 @@ class _MainDashboardState extends State<MainDashboard> {
         title: const Text("CalendarTasks"),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
-          IconButton(onPressed: () { _fetchLocalEvents(); _fetchCalDavEvents(); }, icon: const Icon(Icons.refresh), tooltip: "Aktualisieren"),
+          IconButton(onPressed: () { _fetchLocalEvents(); _fetchGoogleCalendarEvents(); }, icon: const Icon(Icons.refresh), tooltip: "Aktualisieren"),
           IconButton(onPressed: _showSettings, icon: const Icon(Icons.settings), tooltip: "Einstellungen"),
         ],
       ),
@@ -650,7 +854,7 @@ class _MainDashboardState extends State<MainDashboard> {
           ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () async { await _fetchLocalEvents(); await _fetchCalDavEvents(); },
+              onRefresh: () async { await _fetchLocalEvents(); await _fetchGoogleCalendarEvents(); },
               child: _isLoading && timeline.isEmpty
                   ? const Center(child: CircularProgressIndicator())
                   : timeline.isEmpty

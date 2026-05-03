@@ -12,18 +12,6 @@
 @import device_calendar;
 #endif
 
-#if __has_include(<google_sign_in_all_platforms_mobile/GoogleSignInAllPlatformsMobilePlugin.h>)
-#import <google_sign_in_all_platforms_mobile/GoogleSignInAllPlatformsMobilePlugin.h>
-#else
-@import google_sign_in_all_platforms_mobile;
-#endif
-
-#if __has_include(<google_sign_in_ios/FLTGoogleSignInPlugin.h>)
-#import <google_sign_in_ios/FLTGoogleSignInPlugin.h>
-#else
-@import google_sign_in_ios;
-#endif
-
 #if __has_include(<home_widget/HomeWidgetPlugin.h>)
 #import <home_widget/HomeWidgetPlugin.h>
 #else
@@ -52,8 +40,6 @@
 
 + (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry {
   [DeviceCalendarPlugin registerWithRegistrar:[registry registrarForPlugin:@"DeviceCalendarPlugin"]];
-  [GoogleSignInAllPlatformsMobilePlugin registerWithRegistrar:[registry registrarForPlugin:@"GoogleSignInAllPlatformsMobilePlugin"]];
-  [FLTGoogleSignInPlugin registerWithRegistrar:[registry registrarForPlugin:@"FLTGoogleSignInPlugin"]];
   [HomeWidgetPlugin registerWithRegistrar:[registry registrarForPlugin:@"HomeWidgetPlugin"]];
   [PermissionHandlerPlugin registerWithRegistrar:[registry registrarForPlugin:@"PermissionHandlerPlugin"]];
   [SharedPreferencesPlugin registerWithRegistrar:[registry registrarForPlugin:@"SharedPreferencesPlugin"]];

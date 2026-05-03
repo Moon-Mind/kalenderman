@@ -21,16 +21,6 @@ public final class GeneratedPluginRegistrant {
       Log.e(TAG, "Error registering plugin device_calendar, com.builttoroam.devicecalendar.DeviceCalendarPlugin", e);
     }
     try {
-      flutterEngine.getPlugins().add(new com.vishnuworld.google_sign_in_all_platforms_mobile.GoogleSignInAllPlatformsMobilePlugin());
-    } catch (Exception e) {
-      Log.e(TAG, "Error registering plugin google_sign_in_all_platforms_mobile, com.vishnuworld.google_sign_in_all_platforms_mobile.GoogleSignInAllPlatformsMobilePlugin", e);
-    }
-    try {
-      flutterEngine.getPlugins().add(new io.flutter.plugins.googlesignin.GoogleSignInPlugin());
-    } catch (Exception e) {
-      Log.e(TAG, "Error registering plugin google_sign_in_android, io.flutter.plugins.googlesignin.GoogleSignInPlugin", e);
-    }
-    try {
       flutterEngine.getPlugins().add(new es.antonborri.home_widget.HomeWidgetPlugin());
     } catch (Exception e) {
       Log.e(TAG, "Error registering plugin home_widget, es.antonborri.home_widget.HomeWidgetPlugin", e);
