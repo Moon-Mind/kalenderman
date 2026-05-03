@@ -29,76 +29,11 @@
             android:textSize="7sp" />
     </LinearLayout>
 
-    <!-- Item 0 -->
-    <LinearLayout android:id="@+id/container_0" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_0" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Item 1 -->
-    <LinearLayout android:id="@+id/container_1" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_1" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Item 2 -->
-    <LinearLayout android:id="@+id/container_2" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_2" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Item 3 -->
-    <LinearLayout android:id="@+id/container_3" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_3" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Item 4 -->
-    <LinearLayout android:id="@+id/container_4" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_4" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Item 5 -->
-    <LinearLayout android:id="@+id/container_5" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_5" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_5" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_5" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Item 6 -->
-    <LinearLayout android:id="@+id/container_6" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_6" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <!-- Item 7 -->
-    <LinearLayout android:id="@+id/container_7" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="1dp">
-        <TextView android:id="@+id/days_7" android:layout_width="28dp" android:layout_height="28dp" android:background="#2196F3" android:textColor="#FFFFFF" android:gravity="center" android:textSize="9sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginLeft="4dp">
-            <TextView android:id="@+id/title_7" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="11sp" android:textStyle="bold" android:singleLine="true" />
-            <TextView android:id="@+id/date_7" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="8sp" />
-        </LinearLayout>
-    </LinearLayout>
+    <ListView
+        android:id="@+id/widget_list"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:divider="@null"
+        android:scrollbars="none" />
 
 </LinearLayout>

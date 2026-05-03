@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:caldav/caldav.dart' as cd;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,12 +49,12 @@ class _TaskAppState extends State<TaskApp> {
       themeMode: _themeMode,
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: Colors.blue,
+        colorSchemeSeed: Colors.grey,
         brightness: Brightness.light,
       ),
       darkTheme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: Colors.blue,
+        colorSchemeSeed: Colors.grey,
         brightness: Brightness.dark,
       ),
       home: MainDashboard(onThemeChanged: _updateTheme),
@@ -112,6 +113,12 @@ class _MainDashboardState extends State<MainDashboard> {
   bool _showCompleted = true;
   int _lookaheadDays = 182;
   List<Event> _googleCalendarEvents = [];
+  List<Event> _caldavEvents = [];
+  Map<String, String> _caldavCalendarColors = {};
+  String _caldavUrl = "https://apidata.googleusercontent.com/caldav/v2/";
+  String _caldavUser = "";
+  String _caldavPassword = "";
+  bool _caldavEnabled = false;
 
   AuthClient? _googleAuthClient;
   AccessCredentials? _googleCredentials;
@@ -138,6 +145,7 @@ class _MainDashboardState extends State<MainDashboard> {
     await _loadTasks();
     await _fetchLocalEvents();
     await _restoreGoogleSession();
+    await _fetchCalDavEvents();
   }
 
   Future<void> _loadSettings() async {
@@ -146,6 +154,10 @@ class _MainDashboardState extends State<MainDashboard> {
       _showCompleted = prefs.getBool('settings_show_completed') ?? true;
       _lookaheadDays = prefs.getInt('settings_lookahead') ?? 182;
       _selectedCalendarIds = (prefs.getStringList('settings_selected_calendars') ?? []).toSet();
+      _caldavUrl = prefs.getString('caldav_url') ?? "https://apidata.googleusercontent.com/caldav/v2/";
+      _caldavUser = prefs.getString('caldav_user') ?? "";
+      _caldavPassword = prefs.getString('caldav_password') ?? "";
+      _caldavEnabled = prefs.getBool('caldav_enabled') ?? false;
     });
   }
 
@@ -154,6 +166,10 @@ class _MainDashboardState extends State<MainDashboard> {
     await prefs.setBool('settings_show_completed', _showCompleted);
     await prefs.setInt('settings_lookahead', _lookaheadDays);
     await prefs.setStringList('settings_selected_calendars', _selectedCalendarIds.toList());
+    await prefs.setString('caldav_url', _caldavUrl);
+    await prefs.setString('caldav_user', _caldavUser);
+    await prefs.setString('caldav_password', _caldavPassword);
+    await prefs.setBool('caldav_enabled', _caldavEnabled);
     _lastGoogleSync = null;
   }
 
@@ -474,8 +490,64 @@ class _MainDashboardState extends State<MainDashboard> {
     }
   }
 
+  Future<void> _fetchCalDavEvents() async {
+    if (!_caldavEnabled || _caldavUser.isEmpty || _caldavPassword.isEmpty) {
+      if (mounted) setState(() { _caldavEvents = []; _caldavCalendarColors = {}; });
+      return;
+    }
+
+    try {
+      final client = await cd.CalDavClient.connect(
+        baseUrl: _caldavUrl,
+        username: _caldavUser,
+        password: _caldavPassword,
+      );
+
+      final calendars = await client.getCalendars();
+      final List<Event> allCaldavEvents = [];
+      final Map<String, String> colors = {};
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final lookaheadLimit = today.add(Duration(days: _lookaheadDays));
+
+      for (var calendar in calendars) {
+        if (calendar.color != null) {
+          colors[calendar.uid] = calendar.color!;
+        }
+        final events = await client.getEvents(
+          calendar,
+          start: today,
+          end: lookaheadLimit,
+        );
+
+        for (var cdEvent in events) {
+          final event = Event(calendar.uid);
+          event.title = cdEvent.summary;
+          event.start = tz.TZDateTime.from(cdEvent.start, tz.local);
+          allCaldavEvents.add(event);
+        }
+      }
+
+      client.close();
+
+      if (mounted) {
+        setState(() {
+          _caldavEvents = allCaldavEvents;
+          _caldavCalendarColors = colors;
+        });
+        _updateWidget();
+      }
+    } catch (e) {
+      debugPrint("CalDAV Fehler: $e");
+      if (e.toString().contains('401')) {
+        _showError("CalDAV Auth Fehler: Bitte verwende ein App-Passwort.");
+      }
+    }
+  }
+
   void _updateWidget() {
-    final List<dynamic> timeline = [..._tasks.where((t) => !t.isDone), ..._events, ..._googleCalendarEvents];
+    final List<dynamic> timeline = [..._tasks.where((t) => !t.isDone), ..._events, ..._googleCalendarEvents, ..._caldavEvents];
     timeline.sort((a, b) {
       DateTime dateA = a is Event ? a.start!.toLocal() : (a as TaskItem).dueDate;
       DateTime dateB = b is Event ? b.start!.toLocal() : (b as TaskItem).dueDate;
@@ -484,44 +556,56 @@ class _MainDashboardState extends State<MainDashboard> {
 
     HomeWidget.saveWidgetData<String>('update_time', DateFormat('HH:mm').format(DateTime.now()));
 
-    for (int i = 0; i < 8; i++) {
-      if (i < timeline.length) {
-        final item = timeline[i];
-        final bool isEvent = item is Event;
-        final String title = isEvent ? (item.title ?? "Unbenannt") : (item as TaskItem).title;
-        final DateTime start = isEvent ? (item.start?.toLocal() ?? DateTime.now()) : (item as TaskItem).dueDate;
-        
-        final now = DateTime.now();
-        final today = DateTime(now.year, now.month, now.day);
-        final eventDay = DateTime(start.year, start.month, start.day);
-        final dayDiff = eventDay.difference(today).inDays;
-        
-        String daysText;
-        Color urgencyColor = isEvent ? Colors.purple : Colors.blue;
-        
-        if (dayDiff < 0) {
-          daysText = "✓";
-          urgencyColor = Colors.grey;
-        } else if (dayDiff == 0) {
-          daysText = "Heute";
-          urgencyColor = Colors.redAccent;
-        } else if (dayDiff == 1) {
-          daysText = "Morgen";
-          urgencyColor = Colors.orangeAccent;
-        } else {
-          daysText = "$dayDiff";
+    final List<Map<String, String>> timelineData = [];
+
+    for (var item in timeline) {
+      final bool isEvent = item is Event;
+      final String title = isEvent ? (item.title ?? "Unbenannt") : (item as TaskItem).title;
+      final DateTime start = isEvent ? (item.start?.toLocal() ?? DateTime.now()) : (item as TaskItem).dueDate;
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final eventDay = DateTime(start.year, start.month, start.day);
+      final dayDiff = eventDay.difference(today).inDays;
+
+      String daysText;
+      Color urgencyColor = isEvent ? Colors.purple : Colors.blue;
+
+      if (item is Event) {
+        final calId = item.calendarId;
+        final cal = _calendars.firstWhere((c) => c.id == calId, orElse: () => Calendar());
+        if (cal.color != null) {
+          urgencyColor = Color(cal.color!);
+        } else if (_caldavCalendarColors.containsKey(calId)) {
+          final hexColor = _caldavCalendarColors[calId]!;
+          urgencyColor = Color(int.parse(hexColor.replaceFirst('#', '0xFF')));
         }
-
-        String dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)}";
-
-        HomeWidget.saveWidgetData<String>('days_$i', daysText);
-        HomeWidget.saveWidgetData<String>('title_$i', title);
-        HomeWidget.saveWidgetData<String>('date_$i', dateText);
-        HomeWidget.saveWidgetData<String>('color_$i', '#${urgencyColor.toARGB32().toRadixString(16).padLeft(8, '0')}');
-      } else {
-        HomeWidget.saveWidgetData<String>('title_$i', null);
       }
+
+      if (dayDiff < 0) {
+        daysText = "✓";
+        urgencyColor = Colors.grey;
+      } else if (dayDiff == 0) {
+        daysText = "Heute";
+        if (urgencyColor == Colors.purple || urgencyColor == Colors.blue) urgencyColor = Colors.redAccent;
+      } else if (dayDiff == 1) {
+        daysText = "Morgen";
+        if (urgencyColor == Colors.purple || urgencyColor == Colors.blue) urgencyColor = Colors.orangeAccent;
+      } else {
+        daysText = "$dayDiff";
+      }
+
+      String dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)}";
+
+      timelineData.add({
+        'title': title,
+        'days': daysText,
+        'date': dateText,
+        'color': '#${urgencyColor.toARGB32().toRadixString(16).padLeft(8, '0')}',
+      });
     }
+
+    HomeWidget.saveWidgetData<String>('timeline_json', jsonEncode(timelineData));
 
     HomeWidget.updateWidget(name: 'CalendarWidgetProvider', androidName: 'CalendarWidgetProvider');
   }
@@ -750,6 +834,54 @@ class _MainDashboardState extends State<MainDashboard> {
                     ],
                   ),
                   const Divider(),
+                  ExpansionTile(
+                    title: const Text("CalDAV Sync", style: TextStyle(fontWeight: FontWeight.bold)),
+                    children: [
+                      SwitchListTile(
+                        title: const Text("CalDAV Aktivieren"),
+                        value: _caldavEnabled,
+                        onChanged: (v) {
+                          setSettingsState(() => _caldavEnabled = v);
+                          setState(() => _caldavEnabled = v);
+                          _saveSettings();
+                          if (v) _fetchCalDavEvents();
+                        },
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          children: [
+                            TextField(
+                              decoration: const InputDecoration(labelText: "Server URL"),
+                              controller: TextEditingController(text: _caldavUrl),
+                              onChanged: (v) => _caldavUrl = v,
+                            ),
+                            TextField(
+                              decoration: const InputDecoration(labelText: "E-Mail / Benutzername"),
+                              controller: TextEditingController(text: _caldavUser),
+                              onChanged: (v) => _caldavUser = v,
+                            ),
+                            TextField(
+                              decoration: const InputDecoration(labelText: "App-Passwort"),
+                              obscureText: true,
+                              controller: TextEditingController(text: _caldavPassword),
+                              onChanged: (v) => _caldavPassword = v,
+                            ),
+                            const SizedBox(height: 8),
+                            ElevatedButton(
+                              onPressed: () {
+                                _saveSettings();
+                                _fetchCalDavEvents();
+                              },
+                              child: const Text("Synchronisieren"),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: Text("Erscheinungsbild", style: TextStyle(fontWeight: FontWeight.bold)),
@@ -872,7 +1004,7 @@ class _MainDashboardState extends State<MainDashboard> {
                             final item = timeline[i];
                             if (item is Event) {
                               final start = item.start?.toLocal() ?? DateTime.now();
-                              return _buildEventCard(item.title ?? "Unbenannt", start);
+                              return _buildEventCard(item, start);
                             } else {
                               return _buildTaskCard(item as TaskItem);
                             }
@@ -904,11 +1036,11 @@ class _MainDashboardState extends State<MainDashboard> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           decoration: BoxDecoration(
-            color: task.isDone 
-                ? (Theme.of(context).brightness == Brightness.light ? Colors.grey[200] : Colors.grey[800])
-                : Colors.blue.withValues(alpha: 0.1),
+            color: task.isDone
+                ? (Theme.of(context).brightness == Brightness.light ? Colors.grey[100] : Colors.grey[900])
+                : (Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.black),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: task.isDone ? Colors.grey.withValues(alpha: 0.3) : Colors.blue.withValues(alpha: 0.3)),
+            border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
           ),
           child: CheckboxListTile(
             title: Text(
@@ -937,24 +1069,43 @@ class _MainDashboardState extends State<MainDashboard> {
     );
   }
 
-  Widget _buildEventCard(String title, DateTime eventDate) {
+  Widget _buildEventCard(Event event, DateTime eventDate) {
+    Color accentColor = Colors.grey;
+    final calId = event.calendarId;
+    final cal = _calendars.firstWhere((c) => c.id == calId, orElse: () => Calendar());
+    if (cal.color != null) {
+      accentColor = Color(cal.color!);
+    } else if (_caldavCalendarColors.containsKey(calId)) {
+      final hexColor = _caldavCalendarColors[calId]!;
+      accentColor = Color(int.parse(hexColor.replaceFirst('#', '0xFF')));
+    }
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.purple.withValues(alpha: 0.1),
+        color: Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.black,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.purple.withValues(alpha: 0.3)),
+        border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
       ),
       child: Row(
         children: [
-          _buildUrgencyBadge(eventDate, isEvent: true),
+          Container(
+            width: 4,
+            height: 40,
+            decoration: BoxDecoration(
+              color: accentColor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 12),
+          _buildUrgencyBadge(eventDate, isEvent: true, accentColor: accentColor),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  event.title ?? "Unbenannt",
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -966,27 +1117,29 @@ class _MainDashboardState extends State<MainDashboard> {
               ],
             ),
           ),
-          const Icon(Icons.calendar_today, size: 16, color: Colors.purple),
+          Icon(Icons.calendar_today, size: 16, color: accentColor),
         ],
       ),
     );
   }
 
-  Widget _buildUrgencyBadge(DateTime date, {bool isEvent = false, bool isDone = false}) {
+  Widget _buildUrgencyBadge(DateTime date, {bool isEvent = false, bool isDone = false, Color? accentColor}) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final targetDay = DateTime(date.year, date.month, date.day);
     final daysLeft = targetDay.difference(today).inDays;
 
-    Color urgencyColor = isEvent ? Colors.purple : Colors.blue;
-    if (isDone) {
+    Color urgencyColor;
+    if (isDone || daysLeft < 0) {
       urgencyColor = Colors.grey;
-    } else if (daysLeft < 0) {
-      urgencyColor = Colors.grey;
+    } else if (isEvent && accentColor != null) {
+      urgencyColor = accentColor;
     } else if (daysLeft == 0) {
       urgencyColor = Colors.redAccent;
     } else if (daysLeft <= 3) {
       urgencyColor = Colors.orangeAccent;
+    } else {
+      urgencyColor = isEvent ? Colors.grey : Colors.grey;
     }
 
     return Container(
