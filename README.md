@@ -1,6 +1,6 @@
-# flutter_application_1
+# Kalenderman
 
-A new Flutter project.
+A Flutter calendar application.
 
 ## Getting Started
 

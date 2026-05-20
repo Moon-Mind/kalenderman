@@ -1,12 +1,11 @@
 package com.example.flutter_application_1
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.view.View
 import android.widget.RemoteViews
+import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
 
 class CalendarWidgetProvider : HomeWidgetProvider() {
@@ -23,8 +22,12 @@ class CalendarWidgetProvider : HomeWidgetProvider() {
 
                 val intent = Intent(context, TimelineRemoteViewsService::class.java)
                 setRemoteAdapter(R.id.widget_list, intent)
+
+                val launchIntent = HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java)
+                setOnClickPendingIntent(R.id.widget_layout, launchIntent)
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
+        CalendarSyncWorker.schedule(context)
     }
 }

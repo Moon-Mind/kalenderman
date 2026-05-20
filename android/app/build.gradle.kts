@@ -40,6 +40,7 @@ android {
 
 dependencies {
     implementation("androidx.multidex:multidex:2.0.1")
+    implementation("androidx.work:work-runtime-ktx:2.8.1")
 }
 
 flutter {
