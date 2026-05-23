@@ -8,8 +8,6 @@ import 'package:timezone/data/latest.dart' as tz;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
-
 import 'models/task_item.dart';
 import 'widgets/event_card.dart';
 import 'widgets/task_card.dart';
