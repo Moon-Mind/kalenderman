@@ -2,7 +2,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -57,5 +56,6 @@ configurations.all {
     resolutionStrategy {
         force("androidx.annotation:annotation-experimental:1.4.1")
         force("androidx.annotation:annotation:1.7.1")
+        force("androidx.glance:glance-appwidget:1.1.1")
     }
 }
