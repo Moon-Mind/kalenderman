@@ -106,6 +106,7 @@ class _MainDashboardState extends State<MainDashboard> {
   DateTime? _lastGoogleSync;
   static const Duration _minSyncInterval = Duration(minutes: 5);
 
+  bool _isInitializing = true;
   DateTime _currentMonth = DateTime.now();
   DateTime? _selectedDate;
 
@@ -144,6 +145,9 @@ class _MainDashboardState extends State<MainDashboard> {
       _restoreGoogleSession(),
       _fetchCalDavEvents(),
     ]);
+
+    _isInitializing = false;
+    if (mounted) setState(() {});
   }
 
   Future<void> _saveSettings() async {
@@ -318,7 +322,7 @@ class _MainDashboardState extends State<MainDashboard> {
       debugPrint("Lokale Kalender werden auf dieser Plattform nicht unterstützt.");
       return;
     }
-    setState(() => _isLoading = true);
+    if (!_isInitializing) setState(() => _isLoading = true);
     try {
       var permissionsGranted = await _deviceCalendarPlugin.hasPermissions();
       if (permissionsGranted.isSuccess && !permissionsGranted.data!) {
@@ -374,7 +378,7 @@ class _MainDashboardState extends State<MainDashboard> {
     } catch (e) {
       debugPrint("Fehler beim Laden: $e");
     } finally {
-      setState(() => _isLoading = false);
+      if (!_isInitializing) setState(() => _isLoading = false);
     }
   }
 
@@ -530,6 +534,7 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Future<void> _refreshAllData() async {
+    _isInitializing = false;
     setState(() => _isLoading = true);
     await Future.wait([
       _fetchLocalEvents(),
@@ -1289,6 +1294,7 @@ class _MainDashboardState extends State<MainDashboard> {
                             event: item,
                             eventDate: item.start?.toLocal() ?? DateTime.now(),
                             accentColor: _getEventAccentColor(item),
+                            onTap: () => _showEventDetails(item),
                           )
                         : TaskCard(
                             task: item as TaskItem,
@@ -1336,5 +1342,73 @@ class _MainDashboardState extends State<MainDashboard> {
       accentColor = Color(int.parse(hexColor.replaceFirst('#', '0xFF')));
     }
     return accentColor;
+  }
+
+  void _showEventDetails(Event event) {
+    final start = event.start?.toLocal();
+    final end = event.end?.toLocal();
+    final cal = _calendars.firstWhere((c) => c.id == event.calendarId, orElse: () => Calendar());
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) {
+        return Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(width: 4, height: 32, decoration: BoxDecoration(color: _getEventAccentColor(event), borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(event.title ?? "Unbenannt", style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (event.description != null && event.description!.isNotEmpty) ...[
+                _detailRow(Icons.description, "Beschreibung", event.description!),
+                const SizedBox(height: 12),
+              ],
+              if (event.location != null && event.location!.isNotEmpty) ...[
+                _detailRow(Icons.location_on, "Ort", event.location!),
+                const SizedBox(height: 12),
+              ],
+              _detailRow(Icons.calendar_month, "Datum", DateFormat('EEEE, d. MMMM yyyy', 'de_DE').format(start ?? DateTime.now())),
+              const SizedBox(height: 12),
+              _detailRow(Icons.access_time, "Zeit", start != null && end != null
+                  ? "${DateFormat('HH:mm', 'de_DE').format(start)} – ${DateFormat('HH:mm', 'de_DE').format(end)}"
+                  : "Ganztägig"),
+              const SizedBox(height: 12),
+              _detailRow(Icons.folder, "Kalender", cal.name ?? "Unbekannt"),
+              if (event.eventId != null) ...[
+                const SizedBox(height: 12),
+                _detailRow(Icons.tag, "ID", event.eventId!),
+              ],
+              const SizedBox(height: 20),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _detailRow(IconData icon, String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 18, color: Colors.grey[600]),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[500], fontWeight: FontWeight.w500)),
+            const SizedBox(height: 2),
+            Text(value, style: const TextStyle(fontSize: 14)),
+          ],
+        ),
+      ],
+    );
   }
 }
