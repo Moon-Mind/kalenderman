@@ -17,6 +17,10 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:caldav/caldav.dart' as cd;
+import 'models/task_item.dart';
+import 'widgets/event_card.dart';
+import 'widgets/task_card.dart';
+import 'widgets/calendar_widget.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -68,33 +72,6 @@ class _TaskAppState extends State<TaskApp> {
   }
 }
 
-class TaskItem {
-  String id;
-  String title;
-  bool isDone;
-  DateTime dueDate;
-
-  TaskItem(this.title, {
-    String? id,
-    this.isDone = false,
-    required this.dueDate,
-  }) : id = id ?? DateTime.now().millisecondsSinceEpoch.toString();
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'title': title,
-    'isDone': isDone,
-    'dueDate': dueDate.toIso8601String(),
-  };
-
-  factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
-    json['title'],
-    id: json['id'],
-    isDone: json['isDone'],
-    dueDate: DateTime.parse(json['dueDate']),
-  );
-}
-
 class MainDashboard extends StatefulWidget {
   final Function(ThemeMode) onThemeChanged;
   const MainDashboard({super.key, required this.onThemeChanged});
@@ -113,6 +90,8 @@ class _MainDashboardState extends State<MainDashboard> {
   bool _showCompleted = true;
   int _lookaheadDays = 182;
   List<Event> _googleCalendarEvents = [];
+  List<gcal.CalendarListEntry> _googleCalendarList = [];
+  String? _selectedGoogleCalendarId;
   List<Event> _caldavEvents = [];
   Map<String, String> _caldavCalendarColors = {};
   String _caldavUrl = "https://apidata.googleusercontent.com/caldav/v2/";
@@ -133,7 +112,7 @@ class _MainDashboardState extends State<MainDashboard> {
   @override
   void initState() {
     super.initState();
-    _loadData();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
   }
 
   @override
@@ -144,15 +123,9 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   Future<void> _loadData() async {
-    await _loadSettings();
-    await _loadTasks();
-    await _fetchLocalEvents();
-    await _restoreGoogleSession();
-    await _fetchCalDavEvents();
-  }
-
-  Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    final String? tasksJson = prefs.getString('saved_tasks');
+
     setState(() {
       _showCompleted = prefs.getBool('settings_show_completed') ?? true;
       _lookaheadDays = prefs.getInt('settings_lookahead') ?? 182;
@@ -161,7 +134,16 @@ class _MainDashboardState extends State<MainDashboard> {
       _caldavUser = prefs.getString('caldav_user') ?? "";
       _caldavPassword = prefs.getString('caldav_password') ?? "";
       _caldavEnabled = prefs.getBool('caldav_enabled') ?? false;
+      if (tasksJson != null) {
+        _tasks = (jsonDecode(tasksJson) as List<dynamic>).map((item) => TaskItem.fromJson(item)).toList();
+      }
     });
+
+    await Future.wait([
+      _fetchLocalEvents(),
+      _restoreGoogleSession(),
+      _fetchCalDavEvents(),
+    ]);
   }
 
   Future<void> _saveSettings() async {
@@ -174,17 +156,6 @@ class _MainDashboardState extends State<MainDashboard> {
     await prefs.setString('caldav_password', _caldavPassword);
     await prefs.setBool('caldav_enabled', _caldavEnabled);
     _lastGoogleSync = null;
-  }
-
-  Future<void> _loadTasks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String? tasksJson = prefs.getString('saved_tasks');
-    if (tasksJson != null) {
-      final List<dynamic> decoded = jsonDecode(tasksJson);
-      setState(() {
-        _tasks = decoded.map((item) => TaskItem.fromJson(item)).toList();
-      });
-    }
   }
 
   Future<void> _saveTasks() async {
@@ -427,6 +398,15 @@ class _MainDashboardState extends State<MainDashboard> {
       final calendars = await calendarApi.calendarList.list();
       final calendarList = calendars.items ?? [];
 
+      if (mounted) {
+        setState(() {
+          _googleCalendarList = calendarList;
+          if (_selectedGoogleCalendarId == null && calendarList.isNotEmpty) {
+            _selectedGoogleCalendarId = calendarList.first.id;
+          }
+        });
+      }
+
       if (_selectedCalendarIds.isEmpty && calendarList.isNotEmpty) {
         _selectedCalendarIds = calendarList
             .where((c) => c.id != null)
@@ -635,9 +615,9 @@ class _MainDashboardState extends State<MainDashboard> {
     HomeWidget.updateWidget(name: 'CalendarWidgetProvider', androidName: 'CalendarWidgetProvider');
   }
 
-  void _addOrEditTask({TaskItem? existingTask}) async {
-    String title = existingTask?.title ?? "";
-    DateTime selectedDate = existingTask?.dueDate ?? DateTime.now();
+  void _editTask(TaskItem existingTask) async {
+    String title = existingTask.title;
+    DateTime selectedDate = existingTask.dueDate;
 
     await showDialog(
       context: context,
@@ -645,7 +625,7 @@ class _MainDashboardState extends State<MainDashboard> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: Text(existingTask == null ? "Neue Aufgabe" : "Aufgabe bearbeiten"),
+              title: const Text("Aufgabe bearbeiten"),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -681,31 +661,250 @@ class _MainDashboardState extends State<MainDashboard> {
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text("Abbrechen")),
-                if (existingTask != null)
-                  TextButton(
-                    onPressed: () {
-                      setState(() => _tasks.removeWhere((t) => t.id == existingTask.id));
-                      _saveTasks();
-                      Navigator.pop(context);
-                    },
-                    child: const Text("Löschen", style: TextStyle(color: Colors.red)),
-                  ),
+                TextButton(
+                  onPressed: () {
+                    setState(() => _tasks.removeWhere((t) => t.id == existingTask.id));
+                    _saveTasks();
+                    Navigator.pop(context);
+                  },
+                  child: const Text("Löschen", style: TextStyle(color: Colors.red)),
+                ),
                 TextButton(
                   onPressed: () {
                     if (title.isNotEmpty) {
                       setState(() {
-                        if (existingTask != null) {
-                          existingTask.title = title;
-                          existingTask.dueDate = selectedDate;
-                        } else {
-                          _tasks.add(TaskItem(title, dueDate: selectedDate));
-                        }
+                        existingTask.title = title;
+                        existingTask.dueDate = selectedDate;
                       });
                       _saveTasks();
                       Navigator.pop(context);
                     }
                   },
-                  child: Text(existingTask == null ? "Hinzufügen" : "Speichern"),
+                  child: const Text("Speichern"),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _createGoogleCalendarEvent({
+    required String title,
+    required DateTime startTime,
+    required DateTime endTime,
+    required bool isAllDay,
+    required String calendarId,
+    String? description,
+  }) async {
+    if (_googleAuthClient == null) return;
+    try {
+      final calendarApi = gcal.CalendarApi(_googleAuthClient!);
+      final gEvent = gcal.Event();
+      gEvent.summary = title;
+      gEvent.description = description ?? '';
+
+      if (isAllDay) {
+        gEvent.start = gcal.EventDateTime()..date = DateUtils.dateOnly(startTime);
+        gEvent.end = gcal.EventDateTime()..date = DateUtils.dateOnly(endTime.add(const Duration(days: 1)));
+      } else {
+        gEvent.start = gcal.EventDateTime()
+          ..dateTime = startTime
+          ..timeZone = tz.local.name;
+        gEvent.end = gcal.EventDateTime()
+          ..dateTime = endTime
+          ..timeZone = tz.local.name;
+      }
+
+      await calendarApi.events.insert(gEvent, calendarId);
+      _lastGoogleSync = null;
+      await _fetchGoogleCalendarEvents();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Termin erstellt")),
+        );
+      }
+    } catch (e) {
+      debugPrint("Google Calendar create error: $e");
+      if (mounted) {
+        _showError("Termin konnte nicht erstellt werden: $e");
+      }
+    }
+  }
+
+  Future<void> _addOrEditEvent() async {
+    if (_googleAuthClient == null) {
+      _showError("Bitte zuerst mit Google Kalender verbinden (Einstellungen)");
+      return;
+    }
+
+    if (_googleCalendarList.isEmpty && _googleAuthClient != null) {
+      try {
+        final calendarApi = gcal.CalendarApi(_googleAuthClient!);
+        final calendars = await calendarApi.calendarList.list();
+        if (mounted) {
+          setState(() {
+            _googleCalendarList = calendars.items ?? [];
+            if (_googleCalendarList.isNotEmpty) {
+              _selectedGoogleCalendarId ??= _googleCalendarList.first.id;
+            }
+          });
+        }
+      } catch (_) {}
+    }
+
+    String title = "";
+    String description = "";
+    DateTime startDate = DateTime.now();
+    TimeOfDay startTime = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(hours: 1)));
+    TimeOfDay endTime = TimeOfDay.fromDateTime(DateTime.now().add(const Duration(hours: 2)));
+    bool isAllDay = false;
+    String? selectedCalId = _selectedGoogleCalendarId ?? (_googleCalendarList.isNotEmpty ? _googleCalendarList.first.id : null);
+
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text("Neuen Termin erstellen"),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: TextEditingController(text: title)..selection = TextSelection.collapsed(offset: title.length),
+                      onChanged: (v) => title = v,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: "Titel",
+                        hintText: "Was steht an?",
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: TextEditingController(text: description),
+                      onChanged: (v) => description = v,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: "Beschreibung",
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_googleCalendarList.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedCalId,
+                        decoration: const InputDecoration(
+                          labelText: "Kalender",
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _googleCalendarList
+                            .where((c) => c.id != null)
+                            .map((c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(c.summaryOverride ?? c.summary ?? "Unbenannt", overflow: TextOverflow.ellipsis),
+                            ))
+                            .toList(),
+                        onChanged: (v) => setDialogState(() => selectedCalId = v),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Row(
+                      children: [
+                        const Icon(Icons.calendar_month, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextButton(
+                            onPressed: () async {
+                              final date = await showDatePicker(
+                                context: context,
+                                locale: const Locale('de', 'DE'),
+                                initialDate: startDate,
+                                firstDate: DateTime.now().subtract(const Duration(days: 365)),
+                                lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+                              );
+                              if (date != null) {
+                                setDialogState(() => startDate = date);
+                              }
+                            },
+                            child: Text(DateFormat('EEE, d. MMM', 'de_DE').format(startDate)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (!isAllDay) ...[
+                      Row(
+                        children: [
+                          const Icon(Icons.access_time, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextButton(
+                              onPressed: () async {
+                                final time = await showTimePicker(
+                                  context: context,
+                                  initialTime: startTime,
+                                );
+                                if (time != null) {
+                                  setDialogState(() => startTime = time);
+                                }
+                              },
+                              child: Text(startTime.format(context)),
+                            ),
+                          ),
+                          const Text("bis"),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextButton(
+                              onPressed: () async {
+                                final time = await showTimePicker(
+                                  context: context,
+                                  initialTime: endTime,
+                                );
+                                if (time != null) {
+                                  setDialogState(() => endTime = time);
+                                }
+                              },
+                              child: Text(endTime.format(context)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      title: const Text("Ganztägig"),
+                      value: isAllDay,
+                      onChanged: (v) => setDialogState(() => isAllDay = v),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text("Abbrechen")),
+                TextButton(
+                  onPressed: () {
+                    if (title.isNotEmpty && selectedCalId != null) {
+                      final startDt2 = DateTime(startDate.year, startDate.month, startDate.day, startTime.hour, startTime.minute);
+                      final endDt2 = DateTime(startDate.year, startDate.month, startDate.day, endTime.hour, endTime.minute);
+                      Navigator.pop(context);
+                      _createGoogleCalendarEvent(
+                        title: title,
+                        description: description,
+                        startTime: startDt2,
+                        endTime: isAllDay ? startDt2 : endDt2,
+                        isAllDay: isAllDay,
+                        calendarId: selectedCalId!,
+                      );
+                    }
+                  },
+                  child: const Text("Erstellen"),
                 ),
               ],
             );
@@ -1023,7 +1222,16 @@ class _MainDashboardState extends State<MainDashboard> {
         onRefresh: _refreshAllData,
         child: CustomScrollView(
           slivers: [
-            SliverToBoxAdapter(child: _buildCalendarWidget()),
+            SliverToBoxAdapter(child: RepaintBoundary(child: CalendarWidget(
+              currentMonth: _currentMonth,
+              selectedDate: _selectedDate,
+              events: _events,
+              googleEvents: _googleCalendarEvents,
+              caldavEvents: _caldavEvents,
+              tasks: _tasks,
+              onMonthChanged: (m) => setState(() => _currentMonth = m),
+              onDateSelected: (d) => setState(() => _selectedDate = d),
+            ))),
             SliverToBoxAdapter(
               child: Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -1045,9 +1253,9 @@ class _MainDashboardState extends State<MainDashboard> {
                           ),
                         const SizedBox(width: 8),
                         ElevatedButton.icon(
-                          onPressed: () => _addOrEditTask(),
+                          onPressed: _addOrEditEvent,
                           icon: const Icon(Icons.add_circle, size: 18),
-                          label: const Text("Aufgabe", style: TextStyle(fontSize: 13)),
+                          label: const Text("Termin", style: TextStyle(fontSize: 13)),
                           style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
                         ),
                       ],
@@ -1065,7 +1273,7 @@ class _MainDashboardState extends State<MainDashboard> {
                 child: Center(
                   child: Text(
                     _selectedDate != null ? "Keine Termine an diesem Tag" : "Deine Timeline ist leer",
-                    style: TextStyle(color: Colors.grey[500]),
+                    style: const TextStyle(color: Colors.grey),
                   ),
                 ),
               )
@@ -1074,18 +1282,27 @@ class _MainDashboardState extends State<MainDashboard> {
                 delegate: SliverChildBuilderDelegate(
                   (context, i) {
                     final item = timeline[i];
-                    if (item is Event) {
-                      final start = item.start?.toLocal() ?? DateTime.now();
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                        child: _buildEventCard(item, start),
-                      );
-                    } else {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                        child: _buildTaskCard(item as TaskItem),
-                      );
-                    }
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                      child: item is Event
+                        ? EventCard(
+                            event: item,
+                            eventDate: item.start?.toLocal() ?? DateTime.now(),
+                            accentColor: _getEventAccentColor(item),
+                          )
+                        : TaskCard(
+                            task: item as TaskItem,
+                            onToggleDone: (v) {
+                              setState(() => item.isDone = v!);
+                              _saveTasks();
+                            },
+                            onDelete: () {
+                              setState(() => _tasks.removeWhere((t) => t.id == item.id));
+                              _saveTasks();
+                            },
+                            onEdit: () => _editTask(item),
+                          ),
+                    );
                   },
                   childCount: timeline.length,
                 ),
@@ -1108,59 +1325,7 @@ class _MainDashboardState extends State<MainDashboard> {
     );
   }
 
-  Widget _buildTaskCard(TaskItem task) {
-    return Dismissible(
-      key: Key(task.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
-        child: const Icon(Icons.delete, color: Colors.white),
-      ),
-      onDismissed: (_) {
-        setState(() => _tasks.removeWhere((t) => t.id == task.id));
-        _saveTasks();
-      },
-      child: GestureDetector(
-        onLongPress: () => _addOrEditTask(existingTask: task),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          decoration: BoxDecoration(
-            color: task.isDone
-                ? (Theme.of(context).brightness == Brightness.light ? Colors.grey[100] : Colors.grey[900])
-                : (Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.black),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
-          ),
-          child: CheckboxListTile(
-            title: Text(
-              task.title,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
-                decoration: task.isDone ? TextDecoration.lineThrough : null,
-                color: task.isDone ? Colors.grey : null,
-              ),
-            ),
-            subtitle: Text(
-              "Fällig: ${DateFormat('EEE, d. MMM', 'de_DE').format(task.dueDate)}",
-              style: TextStyle(color: Colors.grey[600], fontSize: 12),
-            ),
-            secondary: _buildUrgencyBadge(task.dueDate, isDone: task.isDone),
-            value: task.isDone,
-            onChanged: (v) {
-              setState(() => task.isDone = v!);
-              _saveTasks();
-            },
-            controlAffinity: ListTileControlAffinity.trailing,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEventCard(Event event, DateTime eventDate) {
+  Color _getEventAccentColor(Event event) {
     Color accentColor = Colors.grey;
     final calId = event.calendarId;
     final cal = _calendars.firstWhere((c) => c.id == calId, orElse: () => Calendar());
@@ -1170,242 +1335,6 @@ class _MainDashboardState extends State<MainDashboard> {
       final hexColor = _caldavCalendarColors[calId]!;
       accentColor = Color(int.parse(hexColor.replaceFirst('#', '0xFF')));
     }
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.black,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 4,
-            height: 40,
-            decoration: BoxDecoration(
-              color: accentColor,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 12),
-          _buildUrgencyBadge(eventDate, isEvent: true, accentColor: accentColor),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  event.title ?? "Unbenannt",
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  "Termin • ${DateFormat('EEE, d. MMM', 'de_DE').format(eventDate)}",
-                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          Icon(Icons.calendar_today, size: 16, color: accentColor),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCalendarWidget() {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final firstOfMonth = DateTime(_currentMonth.year, _currentMonth.month, 1);
-    final lastOfMonth = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
-    final firstWeekday = firstOfMonth.weekday % 7;
-    final daysInMonth = lastOfMonth.day;
-
-    final allEvents = [
-      ..._events,
-      ..._googleCalendarEvents,
-      ..._caldavEvents,
-    ];
-
-    final Set<int> eventDays = {};
-    for (var e in allEvents) {
-      final d = e.start?.toLocal() ?? DateTime.now();
-      if (d.year == _currentMonth.year && d.month == _currentMonth.month) {
-        eventDays.add(d.day);
-      }
-    }
-    for (var t in _tasks) {
-      if (t.dueDate.year == _currentMonth.year && t.dueDate.month == _currentMonth.month) {
-        eventDays.add(t.dueDate.day);
-      }
-    }
-
-    const weekdayHeaders = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"];
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      decoration: BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.grey[850],
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: () => setState(() => _currentMonth = DateTime(_currentMonth.year, _currentMonth.month - 1, 1)),
-                ),
-                Text(
-                  DateFormat('MMMM yyyy', 'de_DE').format(_currentMonth),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed: () => setState(() => _currentMonth = DateTime(_currentMonth.year, _currentMonth.month + 1, 1)),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: GridView.count(
-              crossAxisCount: 7,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.1,
-              children: [
-                ...weekdayHeaders.map((h) => Center(
-                  child: Text(h, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey[500])),
-                )),
-                ...List.generate(firstWeekday, (_) => const SizedBox()),
-                ...List.generate(daysInMonth, (i) {
-                  final day = i + 1;
-                  final date = DateTime(_currentMonth.year, _currentMonth.month, day);
-                  final isToday = date == today;
-                  final isSelected = _selectedDate == date;
-                  final hasEvent = eventDays.contains(day);
-
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _selectedDate = _selectedDate == date ? null : date;
-                      });
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? Theme.of(context).colorScheme.primaryContainer
-                            : isToday
-                                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.15)
-                                : null,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            "$day",
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
-                              color: isToday
-                                  ? Theme.of(context).colorScheme.primary
-                                  : isSelected
-                                      ? Theme.of(context).colorScheme.onPrimaryContainer
-                                      : null,
-                            ),
-                          ),
-                          if (hasEvent)
-                            Container(
-                              width: 5,
-                              height: 5,
-                              margin: const EdgeInsets.only(top: 2),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? Theme.of(context).colorScheme.onPrimaryContainer
-                                    : Theme.of(context).colorScheme.primary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-          if (_selectedDate != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: TextButton.icon(
-                onPressed: () => setState(() => _selectedDate = null),
-                icon: const Icon(Icons.clear, size: 16),
-                label: const Text("Alle anzeigen"),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUrgencyBadge(DateTime date, {bool isEvent = false, bool isDone = false, Color? accentColor}) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final targetDay = DateTime(date.year, date.month, date.day);
-    final daysLeft = targetDay.difference(today).inDays;
-
-    Color urgencyColor;
-    if (isDone || daysLeft < 0) {
-      urgencyColor = Colors.grey;
-    } else if (isEvent && accentColor != null) {
-      urgencyColor = accentColor;
-    } else if (daysLeft == 0) {
-      urgencyColor = Colors.redAccent;
-    } else if (daysLeft <= 3) {
-      urgencyColor = Colors.orangeAccent;
-    } else {
-      urgencyColor = isEvent ? Colors.grey : Colors.grey;
-    }
-
-    return Container(
-      width: 50,
-      height: 50,
-      decoration: BoxDecoration(
-        color: urgencyColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            daysLeft < 0
-                ? "✓"
-                : (daysLeft == 0
-                    ? "HEUTE"
-                    : (daysLeft == 1 ? "MORGEN" : "$daysLeft")),
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: (daysLeft == 0 || daysLeft == 1) ? 10 : 18,
-            ),
-          ),
-          if (daysLeft > 1)
-            const Text(
-              "TAGE",
-              style: TextStyle(
-                  color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-            ),
-        ],
-      ),
-    );
+    return accentColor;
   }
 }
