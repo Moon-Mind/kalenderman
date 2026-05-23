@@ -7,8 +7,6 @@ class CalendarWidget extends StatelessWidget {
   final DateTime currentMonth;
   final DateTime? selectedDate;
   final List<Event> events;
-  final List<Event> googleEvents;
-  final List<Event> caldavEvents;
   final List<TaskItem> tasks;
   final ValueChanged<DateTime> onMonthChanged;
   final ValueChanged<DateTime?> onDateSelected;
@@ -18,8 +16,6 @@ class CalendarWidget extends StatelessWidget {
     required this.currentMonth,
     this.selectedDate,
     required this.events,
-    required this.googleEvents,
-    required this.caldavEvents,
     required this.tasks,
     required this.onMonthChanged,
     required this.onDateSelected,
@@ -34,7 +30,7 @@ class CalendarWidget extends StatelessWidget {
     final firstWeekday = firstOfMonth.weekday % 7;
     final daysInMonth = lastOfMonth.day;
 
-    final allEvents = [...events, ...googleEvents, ...caldavEvents];
+    final allEvents = events;
 
     final Set<int> eventDays = {};
     for (var e in allEvents) {

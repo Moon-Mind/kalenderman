@@ -20,12 +20,14 @@ class TimelineRemoteViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var timelineData = JSONArray()
+    private var isDarkMode = false
 
     override fun onCreate() {}
 
     override fun onDataSetChanged() {
         val prefs = HomeWidgetPlugin.getData(context)
         val json = prefs.getString("timeline_json", null)
+        isDarkMode = prefs.getBoolean("is_dark_mode", false)
         if (json != null) {
             try {
                 timelineData = JSONArray(json)
@@ -46,10 +48,15 @@ class TimelineRemoteViewsFactory(
         val date = item.getString("date")
         val colorHex = item.optString("color", "#2196F3")
 
+        val titleColor = if (isDarkMode) "#E0E0E0" else "#212121"
+        val dateColor = if (isDarkMode) "#9E9E9E" else "#757575"
+
         val views = RemoteViews(context.packageName, R.layout.widget_list_item).apply {
             setTextViewText(R.id.item_title, title)
             setTextViewText(R.id.item_date, date)
             setTextViewText(R.id.item_days, days)
+            setTextColor(R.id.item_title, Color.parseColor(titleColor))
+            setTextColor(R.id.item_date, Color.parseColor(dateColor))
 
             try {
                 setInt(R.id.item_days, "setBackgroundColor", Color.parseColor(colorHex))
