@@ -33,6 +33,9 @@ macos/.symlinks/
 # Linux
 linux/flutter/ephemeral/
 
+# macOS ephemeral
+macos/flutter/ephemeral/
+
 # Windows
 windows/flutter/ephemeral/
 
