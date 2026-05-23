@@ -127,6 +127,9 @@ class _MainDashboardState extends State<MainDashboard> {
   DateTime? _lastGoogleSync;
   static const Duration _minSyncInterval = Duration(minutes: 5);
 
+  DateTime _currentMonth = DateTime.now();
+  DateTime? _selectedDate;
+
   @override
   void initState() {
     super.initState();
@@ -546,6 +549,28 @@ class _MainDashboardState extends State<MainDashboard> {
     }
   }
 
+  Future<void> _refreshAllData() async {
+    setState(() => _isLoading = true);
+    await Future.wait([
+      _fetchLocalEvents(),
+      _fetchGoogleCalendarEvents(),
+      _fetchCalDavEvents(),
+    ]);
+    if (mounted) setState(() => _isLoading = false);
+  }
+
+  Future<void> _manualWidgetRefresh() async {
+    _updateWidget();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Widget aktualisiert"),
+          duration: Duration(seconds: 1),
+        ),
+      );
+    }
+  }
+
   void _updateWidget() {
     final List<dynamic> timeline = [..._tasks.where((t) => !t.isDone), ..._events, ..._googleCalendarEvents, ..._caldavEvents];
     timeline.sort((a, b) {
@@ -947,11 +972,25 @@ class _MainDashboardState extends State<MainDashboard> {
 
   @override
   Widget build(BuildContext context) {
-    final List<dynamic> timeline = [
+    final List<dynamic> allItems = [
       ..._tasks.where((t) => _showCompleted || !t.isDone),
       ..._events,
-      ..._googleCalendarEvents
+      ..._googleCalendarEvents,
+      ..._caldavEvents,
     ];
+
+    final List<dynamic> timeline = _selectedDate == null
+        ? allItems
+        : allItems.where((item) {
+            final d = item is Event
+                ? item.start?.toLocal()
+                : (item as TaskItem).dueDate;
+            if (d == null) return false;
+            return d.year == _selectedDate!.year &&
+                d.month == _selectedDate!.month &&
+                d.day == _selectedDate!.day;
+          }).toList();
+
     timeline.sort((a, b) {
       DateTime dateA = a is Event ? a.start!.toLocal() : (a as TaskItem).dueDate;
       DateTime dateB = b is Event ? b.start!.toLocal() : (b as TaskItem).dueDate;
@@ -963,56 +1002,108 @@ class _MainDashboardState extends State<MainDashboard> {
         title: const Text("CalendarTasks"),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
-          IconButton(onPressed: () { _fetchLocalEvents(); _fetchGoogleCalendarEvents(); }, icon: const Icon(Icons.refresh), tooltip: "Aktualisieren"),
-          IconButton(onPressed: _showSettings, icon: const Icon(Icons.settings), tooltip: "Einstellungen"),
+          IconButton(
+            onPressed: _refreshAllData,
+            icon: const Icon(Icons.refresh),
+            tooltip: "Alle Daten aktualisieren",
+          ),
+          IconButton(
+            onPressed: _manualWidgetRefresh,
+            icon: const Icon(Icons.widgets_outlined),
+            tooltip: "Widget manuell aktualisieren",
+          ),
+          IconButton(
+            onPressed: _showSettings,
+            icon: const Icon(Icons.settings),
+            tooltip: "Einstellungen",
+          ),
         ],
       ),
-      body: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            color: Theme.of(context).brightness == Brightness.light ? Colors.grey[100] : Colors.grey[900],
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text("TIMELINE", style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2)),
-                ElevatedButton.icon(
-                  onPressed: () => _addOrEditTask(),
-                  icon: const Icon(Icons.add_circle, size: 20),
-                  label: const Text("Neue Aufgabe"),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () async { await _fetchLocalEvents(); await _fetchGoogleCalendarEvents(); },
-              child: _isLoading && timeline.isEmpty
-                  ? const Center(child: CircularProgressIndicator())
-                  : timeline.isEmpty
-                      ? ListView(
-                          children: [
-                            SizedBox(height: MediaQuery.of(context).size.height * 0.3),
-                            const Center(child: Text("Deine Timeline ist leer", style: TextStyle(color: Colors.grey))),
-                          ],
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: timeline.length,
-                          separatorBuilder: (context, index) => const SizedBox(height: 12),
-                          itemBuilder: (context, i) {
-                            final item = timeline[i];
-                            if (item is Event) {
-                              final start = item.start?.toLocal() ?? DateTime.now();
-                              return _buildEventCard(item, start);
-                            } else {
-                              return _buildTaskCard(item as TaskItem);
-                            }
-                          },
+      body: RefreshIndicator(
+        onRefresh: _refreshAllData,
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(child: _buildCalendarWidget()),
+            SliverToBoxAdapter(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _selectedDate != null
+                          ? "TERMINE • ${DateFormat('EEE, d. MMM', 'de_DE').format(_selectedDate!)}"
+                          : "TIMELINE",
+                      style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2, fontSize: 13),
+                    ),
+                    Row(
+                      children: [
+                        if (_selectedDate != null)
+                          Text(
+                            "${timeline.length}",
+                            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          onPressed: () => _addOrEditTask(),
+                          icon: const Icon(Icons.add_circle, size: 18),
+                          label: const Text("Aufgabe", style: TextStyle(fontSize: 13)),
+                          style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
                         ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ],
+            if (_isLoading && timeline.isEmpty)
+              const SliverFillRemaining(
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (timeline.isEmpty)
+              SliverFillRemaining(
+                child: Center(
+                  child: Text(
+                    _selectedDate != null ? "Keine Termine an diesem Tag" : "Deine Timeline ist leer",
+                    style: TextStyle(color: Colors.grey[500]),
+                  ),
+                ),
+              )
+            else
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) {
+                    final item = timeline[i];
+                    if (item is Event) {
+                      final start = item.start?.toLocal() ?? DateTime.now();
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        child: _buildEventCard(item, start),
+                      );
+                    } else {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        child: _buildTaskCard(item as TaskItem),
+                      );
+                    }
+                  },
+                  childCount: timeline.length,
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 24, top: 8),
+                child: Center(
+                  child: TextButton.icon(
+                    onPressed: _manualWidgetRefresh,
+                    icon: const Icon(Icons.widgets_outlined, size: 16),
+                    label: const Text("Widget aktualisieren", style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1118,6 +1209,149 @@ class _MainDashboardState extends State<MainDashboard> {
             ),
           ),
           Icon(Icons.calendar_today, size: 16, color: accentColor),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCalendarWidget() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final firstOfMonth = DateTime(_currentMonth.year, _currentMonth.month, 1);
+    final lastOfMonth = DateTime(_currentMonth.year, _currentMonth.month + 1, 0);
+    final firstWeekday = firstOfMonth.weekday % 7;
+    final daysInMonth = lastOfMonth.day;
+
+    final allEvents = [
+      ..._events,
+      ..._googleCalendarEvents,
+      ..._caldavEvents,
+    ];
+
+    final Set<int> eventDays = {};
+    for (var e in allEvents) {
+      final d = e.start?.toLocal() ?? DateTime.now();
+      if (d.year == _currentMonth.year && d.month == _currentMonth.month) {
+        eventDays.add(d.day);
+      }
+    }
+    for (var t in _tasks) {
+      if (t.dueDate.year == _currentMonth.year && t.dueDate.month == _currentMonth.month) {
+        eventDays.add(t.dueDate.day);
+      }
+    }
+
+    const weekdayHeaders = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"];
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      decoration: BoxDecoration(
+        color: Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.grey[850],
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () => setState(() => _currentMonth = DateTime(_currentMonth.year, _currentMonth.month - 1, 1)),
+                ),
+                Text(
+                  DateFormat('MMMM yyyy', 'de_DE').format(_currentMonth),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () => setState(() => _currentMonth = DateTime(_currentMonth.year, _currentMonth.month + 1, 1)),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: GridView.count(
+              crossAxisCount: 7,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 1.1,
+              children: [
+                ...weekdayHeaders.map((h) => Center(
+                  child: Text(h, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey[500])),
+                )),
+                ...List.generate(firstWeekday, (_) => const SizedBox()),
+                ...List.generate(daysInMonth, (i) {
+                  final day = i + 1;
+                  final date = DateTime(_currentMonth.year, _currentMonth.month, day);
+                  final isToday = date == today;
+                  final isSelected = _selectedDate == date;
+                  final hasEvent = eventDays.contains(day);
+
+                  return GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _selectedDate = _selectedDate == date ? null : date;
+                      });
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? Theme.of(context).colorScheme.primaryContainer
+                            : isToday
+                                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.15)
+                                : null,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            "$day",
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
+                              color: isToday
+                                  ? Theme.of(context).colorScheme.primary
+                                  : isSelected
+                                      ? Theme.of(context).colorScheme.onPrimaryContainer
+                                      : null,
+                            ),
+                          ),
+                          if (hasEvent)
+                            Container(
+                              width: 5,
+                              height: 5,
+                              margin: const EdgeInsets.only(top: 2),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? Theme.of(context).colorScheme.onPrimaryContainer
+                                    : Theme.of(context).colorScheme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          if (_selectedDate != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: TextButton.icon(
+                onPressed: () => setState(() => _selectedDate = null),
+                icon: const Icon(Icons.clear, size: 16),
+                label: const Text("Alle anzeigen"),
+              ),
+            ),
         ],
       ),
     );
