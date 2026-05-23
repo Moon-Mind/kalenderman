@@ -14,6 +14,8 @@ import 'widgets/event_card.dart';
 import 'widgets/task_card.dart';
 import 'widgets/calendar_widget.dart';
 
+const _seedColor = Color(0xFF6750A4);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   tz.initializeTimeZones();
@@ -37,22 +39,56 @@ class _TaskAppState extends State<TaskApp> {
     setState(() => _themeMode = mode);
   }
 
+  ThemeData _buildTheme(Brightness brightness) {
+    final colorScheme = ColorScheme.fromSeed(seedColor: _seedColor, brightness: brightness);
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: colorScheme,
+      appBarTheme: AppBarTheme(
+        centerTitle: true,
+        elevation: 0,
+        backgroundColor: colorScheme.surface,
+        foregroundColor: colorScheme.onSurface,
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        margin: EdgeInsets.zero,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return colorScheme.primary;
+          return null;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return colorScheme.primaryContainer;
+          return null;
+        }),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'CalendarTasks',
       themeMode: _themeMode,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: Colors.grey,
-        brightness: Brightness.light,
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: Colors.grey,
-        brightness: Brightness.dark,
-      ),
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
       home: MainDashboard(onThemeChanged: _updateTheme),
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -255,7 +291,9 @@ class _MainDashboardState extends State<MainDashboard> {
 
     final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     final isDark = brightness == Brightness.dark;
+    final cs = ColorScheme.fromSeed(seedColor: _seedColor, brightness: brightness);
     HomeWidget.saveWidgetData<bool>('is_dark_mode', isDark);
+    HomeWidget.saveWidgetData<String>('primary_color', '#${cs.primary.toARGB32().toRadixString(16).padLeft(8, '0')}');
     HomeWidget.saveWidgetData<String>('update_time', DateFormat('HH:mm').format(DateTime.now()));
 
     final List<Map<String, String>> timelineData = [];
@@ -733,13 +771,15 @@ class _MainDashboardState extends State<MainDashboard> {
       children: [
         Icon(icon, size: 18, color: Colors.grey[600]),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[500], fontWeight: FontWeight.w500)),
-            const SizedBox(height: 2),
-            Text(value, style: const TextStyle(fontSize: 14)),
-          ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: TextStyle(fontSize: 11, color: Colors.grey[500], fontWeight: FontWeight.w500)),
+              const SizedBox(height: 2),
+              Text(value, style: const TextStyle(fontSize: 14), maxLines: 5, overflow: TextOverflow.ellipsis),
+            ],
+          ),
         ),
       ],
     );

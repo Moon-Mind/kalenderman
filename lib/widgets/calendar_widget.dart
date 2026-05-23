@@ -23,6 +23,7 @@ class CalendarWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final firstOfMonth = DateTime(currentMonth.year, currentMonth.month, 1);
@@ -50,9 +51,9 @@ class CalendarWidget extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       decoration: BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.grey[850],
+        color: cs.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
+        border: Border.all(color: cs.outlineVariant),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -84,7 +85,7 @@ class CalendarWidget extends StatelessWidget {
               children: [
                 Row(children: weekdayHeaders.map((h) => Expanded(
                   child: Center(
-                    child: Text(h, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey[500])),
+                    child: Text(h, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cs.onSurfaceVariant)),
                   ),
                 )).toList()),
                 ...List.generate((firstWeekday + daysInMonth + 6) ~/ 7, (weekIndex) {
@@ -118,10 +119,10 @@ class CalendarWidget extends StatelessWidget {
                                   fontSize: 13,
                                   fontWeight: isDateToday ? FontWeight.bold : FontWeight.normal,
                                   color: isDateToday
-                                      ? Theme.of(context).colorScheme.primary
+                                      ? cs.primary
                                       : isSelected
-                                          ? Theme.of(context).colorScheme.onPrimaryContainer
-                                          : null,
+                                          ? cs.onPrimaryContainer
+                                          : cs.onSurface,
                                 ),
                               ),
                               if (hasEvent)
@@ -130,9 +131,7 @@ class CalendarWidget extends StatelessWidget {
                                   height: 5,
                                   margin: const EdgeInsets.only(top: 2),
                                   decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? Theme.of(context).colorScheme.onPrimaryContainer
-                                        : Theme.of(context).colorScheme.primary,
+                                    color: isSelected ? cs.onPrimaryContainer : cs.primary,
                                     shape: BoxShape.circle,
                                   ),
                                 ),

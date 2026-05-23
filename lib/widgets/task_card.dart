@@ -19,13 +19,14 @@ class TaskCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Dismissible(
       key: Key(task.id),
       direction: DismissDirection.endToStart,
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
-        decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: cs.error, borderRadius: BorderRadius.circular(12)),
         child: const Icon(Icons.delete, color: Colors.white),
       ),
       onDismissed: (_) => onDelete(),
@@ -34,11 +35,9 @@ class TaskCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           decoration: BoxDecoration(
-            color: task.isDone
-                ? (Theme.of(context).brightness == Brightness.light ? Colors.grey[100] : Colors.grey[900])
-                : (Theme.of(context).brightness == Brightness.light ? Colors.white : Colors.black),
+            color: task.isDone ? cs.surfaceContainerLow : cs.surface,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Theme.of(context).brightness == Brightness.light ? Colors.grey[300]! : Colors.grey[800]!),
+            border: Border.all(color: cs.outlineVariant),
           ),
           child: CheckboxListTile(
             title: Text(
@@ -47,12 +46,12 @@ class TaskCard extends StatelessWidget {
                 fontWeight: FontWeight.bold,
                 fontSize: 15,
                 decoration: task.isDone ? TextDecoration.lineThrough : null,
-                color: task.isDone ? Colors.grey : null,
+                color: task.isDone ? cs.onSurfaceVariant : cs.onSurface,
               ),
             ),
             subtitle: Text(
               "Fällig: ${DateFormat('EEE, d. MMM', 'de_DE').format(task.dueDate)}",
-              style: TextStyle(color: Colors.grey[600], fontSize: 12),
+              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
             ),
             secondary: UrgencyBadge(date: task.dueDate, isDone: task.isDone),
             value: task.isDone,
