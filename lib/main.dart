@@ -8,6 +8,7 @@ import 'package:timezone/data/latest.dart' as tz;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'models/task_item.dart';
 import 'widgets/event_card.dart';
 import 'widgets/task_card.dart';
@@ -84,10 +85,20 @@ class _MainDashboardState extends State<MainDashboard> {
   DateTime _currentMonth = DateTime.now();
   DateTime? _selectedDate;
 
+  static final _widgetEventChannel = MethodChannel('com.example.flutter_application_1/widget_event');
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
+    _widgetEventChannel.setMethodCallHandler((call) async {
+      if (call.method == "onWidgetEvent" && call.arguments != null) {
+        _handleWidgetEvent(Map<String, dynamic>.from(call.arguments as Map));
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _loadData();
+      _checkWidgetEvent();
+    });
   }
 
   @override
@@ -211,6 +222,26 @@ class _MainDashboardState extends State<MainDashboard> {
           duration: Duration(seconds: 1),
         ),
       );
+    }
+  }
+
+  Future<void> _checkWidgetEvent() async {
+    try {
+      final data = await _widgetEventChannel.invokeMethod<Map<dynamic, dynamic>>('getPendingWidgetEvent');
+      if (data != null && mounted) {
+        _handleWidgetEvent(Map<String, dynamic>.from(data));
+      }
+    } catch (_) {}
+  }
+
+  void _handleWidgetEvent(Map<String, dynamic> data) {
+    final title = data['title'] as String? ?? '';
+    final event = _events.cast<Event?>().firstWhere(
+      (e) => e?.title == title,
+      orElse: () => null,
+    );
+    if (event != null && mounted) {
+      _showEventDetails(event);
     }
   }
 

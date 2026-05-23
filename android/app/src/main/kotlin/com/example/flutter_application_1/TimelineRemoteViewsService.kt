@@ -69,6 +69,12 @@ class TimelineRemoteViewsFactory(
             } else {
                 setFloat(R.id.item_days, "setTextSize", 11f)
             }
+
+            val fillIntent = Intent().apply {
+                putExtra("widget_event_title", title)
+                putExtra("widget_event_position", position)
+            }
+            setOnClickFillInIntent(R.id.widget_list_item, fillIntent)
         }
 
         return views

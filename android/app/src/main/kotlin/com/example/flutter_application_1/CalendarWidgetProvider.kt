@@ -1,5 +1,6 @@
 package com.example.flutter_application_1
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -34,6 +35,14 @@ class CalendarWidgetProvider : HomeWidgetProvider() {
                 val launchIntent = HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java)
                 setOnClickPendingIntent(R.id.widget_layout, launchIntent)
             }
+
+            val itemIntent = Intent(context, MainActivity::class.java)
+            val itemPendingIntent = PendingIntent.getActivity(
+                context, 1, itemIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setPendingIntentTemplate(R.id.widget_list, itemPendingIntent)
+
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
         CalendarSyncWorker.schedule(context)
