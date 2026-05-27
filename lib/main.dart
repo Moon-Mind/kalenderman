@@ -155,6 +155,13 @@ class _MainDashboardState extends State<MainDashboard> {
       }
     });
 
+    // Sync to HomeWidget for the background worker
+    HomeWidget.saveWidgetData<int>('settings_lookahead', _lookaheadDays);
+    HomeWidget.saveWidgetData<String>('settings_selected_calendars', jsonEncode(_selectedCalendarIds.toList()));
+    if (tasksJson != null) {
+      HomeWidget.saveWidgetData<String>('saved_tasks', tasksJson);
+    }
+
     await _fetchLocalEvents();
 
     _isInitializing = false;
@@ -166,12 +173,20 @@ class _MainDashboardState extends State<MainDashboard> {
     await prefs.setBool('settings_show_completed', _showCompleted);
     await prefs.setInt('settings_lookahead', _lookaheadDays);
     await prefs.setStringList('settings_selected_calendars', _selectedCalendarIds.toList());
+    
+    // Also save to HomeWidget for the background worker
+    HomeWidget.saveWidgetData<int>('settings_lookahead', _lookaheadDays);
+    HomeWidget.saveWidgetData<String>('settings_selected_calendars', jsonEncode(_selectedCalendarIds.toList()));
   }
 
   Future<void> _saveTasks() async {
     final prefs = await SharedPreferences.getInstance();
     final String encoded = jsonEncode(_tasks.map((t) => t.toJson()).toList());
     await prefs.setString('saved_tasks', encoded);
+    
+    // Also save to HomeWidget for the background worker
+    HomeWidget.saveWidgetData<String>('saved_tasks', encoded);
+
     _updateWidget();
   }
 

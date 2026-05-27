@@ -1,6 +1,7 @@
 package com.example.flutter_application_1
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -25,7 +26,6 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
 
     companion object {
         private const val WORK_NAME = "calendar_sync_worker"
-        private const val LOOKAHEAD_DAYS = 30
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<CalendarSyncWorker>(
@@ -46,14 +46,31 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
 
     override suspend fun doWork(): Result {
         return try {
-            preloadCalendarData()
-            val events = fetchDeviceCalendarEvents()
-            val timelineJson = buildTimelineJson(events)
-
             val prefs = HomeWidgetPlugin.getData(applicationContext)
+            
+            val lookaheadDays = prefs.getInt("settings_lookahead", 182)
+            val selectedCalendarsJson = prefs.getString("settings_selected_calendars", null)
+            val selectedCalendarIds = if (selectedCalendarsJson != null) {
+                val array = JSONArray(selectedCalendarsJson)
+                List(array.length()) { array.getString(it) }
+            } else null
+
+            preloadCalendarData()
+            val events = fetchDeviceCalendarEvents(lookaheadDays, selectedCalendarIds)
+            
+            val tasksJson = prefs.getString("saved_tasks", null)
+            val tasks = fetchTasks(tasksJson)
+            
+            val timelineData = buildTimelineData(events, tasks)
+
+            val currentIsDark = prefs.getBoolean("is_dark_mode", false)
+            val currentPrimary = prefs.getString("primary_color", if (currentIsDark) "#D0BCFF" else "#6750A4") ?: "#6750A4"
+
             prefs.edit()
-                .putString("timeline_json", timelineJson.toString())
+                .putString("timeline_json", timelineData.toString())
                 .putString("update_time", SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date()))
+                .putBoolean("is_dark_mode", currentIsDark)
+                .putString("primary_color", currentPrimary)
                 .apply()
 
             triggerWidgetUpdate()
@@ -75,11 +92,16 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         cursor?.close()
     }
 
-    private fun fetchDeviceCalendarEvents(): List<CalendarEvent> {
+    private fun fetchDeviceCalendarEvents(lookaheadDays: Int, selectedCalendarIds: List<String>?): List<CalendarEvent> {
         val cr: ContentResolver = applicationContext.contentResolver
         val events = mutableListOf<CalendarEvent>()
 
         val calMap = mutableMapOf<Long, Int>()
+
+        var selection = "${CalendarContract.Calendars.VISIBLE} = 1"
+        if (selectedCalendarIds != null && selectedCalendarIds.isNotEmpty()) {
+            selection = "${CalendarContract.Calendars._ID} IN (${selectedCalendarIds.joinToString(",")})"
+        }
 
         val calendarsCursor = cr.query(
             CalendarContract.Calendars.CONTENT_URI,
@@ -87,7 +109,7 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
                 CalendarContract.Calendars._ID,
                 CalendarContract.Calendars.CALENDAR_COLOR
             ),
-            "${CalendarContract.Calendars.VISIBLE} = 1",
+            selection,
             null, null
         )
 
@@ -106,50 +128,86 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
             set(now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
         }
         val end = today.clone() as Calendar
-        end.add(Calendar.DAY_OF_YEAR, LOOKAHEAD_DAYS)
+        end.add(Calendar.DAY_OF_YEAR, lookaheadDays)
 
+        // Use Instances URI to properly expand recurring events into individual occurrences
+        val instancesUri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        ContentUris.appendId(instancesUri, today.timeInMillis)
+        ContentUris.appendId(instancesUri, end.timeInMillis)
         val cursor = cr.query(
-            CalendarContract.Events.CONTENT_URI,
+            instancesUri.build(),
             arrayOf(
                 CalendarContract.Events.TITLE,
-                CalendarContract.Events.DTSTART,
+                CalendarContract.Instances.BEGIN,
                 CalendarContract.Events.CALENDAR_ID
             ),
             "${CalendarContract.Events.CALENDAR_ID} IN ($idsArray) AND " +
-                    "${CalendarContract.Events.DTSTART} >= ? AND " +
-                    "${CalendarContract.Events.DTSTART} <= ? AND " +
                     "${CalendarContract.Events.DELETED} = 0",
-            arrayOf(today.timeInMillis.toString(), end.timeInMillis.toString()),
-            "${CalendarContract.Events.DTSTART} ASC"
+            null,
+            "${CalendarContract.Instances.BEGIN} ASC"
         )
 
         cursor?.use { c ->
             while (c.moveToNext()) {
                 val title = c.getString(0) ?: "Unbenannt"
-                val dtStart = c.getLong(1)
+                val begin = c.getLong(1)
                 val calId = c.getLong(2)
                 val color = calMap[calId] ?: Color.parseColor("#2196F3")
-                events.add(CalendarEvent(title, dtStart, color))
+                events.add(CalendarEvent(title, begin, color))
             }
         }
 
         return events
     }
 
-    private fun buildTimelineJson(events: List<CalendarEvent>): JSONArray {
+    private fun fetchTasks(tasksJson: String?): List<TaskItem> {
+        if (tasksJson == null) return emptyList()
+        val tasks = mutableListOf<TaskItem>()
+        try {
+            val array = JSONArray(tasksJson)
+            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                if (!obj.getBoolean("isDone")) {
+                    val title = obj.getString("title")
+                    val dueDateStr = obj.getString("dueDate")
+                    val date = isoFormat.parse(dueDateStr.take(19)) // Take first 19 chars for yyyy-MM-ddTHH:mm:ss
+                    if (date != null) {
+                        tasks.add(TaskItem(title, date.time))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("CalendarSyncWorker", "Error parsing tasks", e)
+        }
+        return tasks
+    }
+
+    private fun buildTimelineData(events: List<CalendarEvent>, tasks: List<TaskItem>): JSONArray {
+        val allItems = mutableListOf<TimelineItem>()
+        
+        for (event in events) {
+            allItems.add(TimelineItem(event.title, event.startMillis, event.color, true))
+        }
+        for (task in tasks) {
+            allItems.add(TimelineItem(task.title, task.dueDateMillis, Color.parseColor("#2196F3"), false))
+        }
+
+        allItems.sortBy { it.timeMillis }
+
         val timeline = JSONArray()
         val now = Calendar.getInstance()
         val today = Calendar.getInstance().apply {
             set(now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
         }
 
-        for (event in events) {
-            val eventCal = Calendar.getInstance().apply { timeInMillis = event.startMillis }
-            val eventDay = Calendar.getInstance().apply {
-                set(eventCal.get(Calendar.YEAR), eventCal.get(Calendar.MONTH), eventCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
+        for (item in allItems) {
+            val itemCal = Calendar.getInstance().apply { timeInMillis = item.timeMillis }
+            val itemDay = Calendar.getInstance().apply {
+                set(itemCal.get(Calendar.YEAR), itemCal.get(Calendar.MONTH), itemCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
             }
 
-            val dayDiff = ((eventDay.timeInMillis - today.timeInMillis) / (1000 * 60 * 60 * 24)).toInt()
+            val dayDiff = ((itemDay.timeInMillis - today.timeInMillis) / (1000 * 60 * 60 * 24)).toInt()
 
             val daysText: String
             var urgencyColor: Int
@@ -169,15 +227,15 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
                 }
                 else -> {
                     daysText = dayDiff.toString()
-                    urgencyColor = event.color
+                    urgencyColor = item.color
                 }
             }
 
             val dateFormat = SimpleDateFormat("EEE, d. MMM", Locale.GERMANY)
-            val dateText = "Termin • ${dateFormat.format(Date(event.startMillis))}"
+            val dateText = "${if (item.isEvent) "Termin" else "Aufgabe"} • ${dateFormat.format(Date(item.timeMillis))}"
 
             val obj = JSONObject().apply {
-                put("title", event.title)
+                put("title", item.title)
                 put("days", daysText)
                 put("date", dateText)
                 put("color", String.format("#%08X", urgencyColor))
@@ -190,17 +248,36 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 
     private fun triggerWidgetUpdate() {
-        val intent = Intent(applicationContext, CalendarWidgetProvider::class.java)
+        val context = applicationContext
+        val appWidgetManager = android.appwidget.AppWidgetManager.getInstance(context)
+        val componentName = android.content.ComponentName(context, CalendarWidgetProvider::class.java)
+        val appWidgetIds = appWidgetManager.getAppWidgetIds(componentName)
+
+        // Notify the list adapter to reload data from SharedPreferences
+        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list)
+
+        // Trigger full widget layout update (theme, title, etc.)
+        val intent = Intent(context, CalendarWidgetProvider::class.java)
         intent.action = "android.appwidget.action.APPWIDGET_UPDATE"
-        val ids = android.appwidget.AppWidgetManager.getInstance(applicationContext)
-            .getAppWidgetIds(android.content.ComponentName(applicationContext, CalendarWidgetProvider::class.java))
-        intent.putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-        applicationContext.sendBroadcast(intent)
+        intent.putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, appWidgetIds)
+        context.sendBroadcast(intent)
     }
 
     data class CalendarEvent(
         val title: String,
         val startMillis: Long,
         val color: Int
+    )
+
+    data class TaskItem(
+        val title: String,
+        val dueDateMillis: Long
+    )
+
+    data class TimelineItem(
+        val title: String,
+        val timeMillis: Long,
+        val color: Int,
+        val isEvent: Boolean
     )
 }
