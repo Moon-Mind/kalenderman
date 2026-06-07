@@ -347,7 +347,8 @@ class _MainDashboardState extends State<MainDashboard> {
         daysText = "$dayDiff";
       }
 
-      String dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)}";
+      final bool hasTime = start.hour != 0 || start.minute != 0;
+      String dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)}${hasTime ? ' ${DateFormat('HH:mm', 'de_DE').format(start)}' : ''}";
 
       timelineData.add({
         'title': title,
@@ -365,9 +366,11 @@ class _MainDashboardState extends State<MainDashboard> {
     HomeWidget.updateWidget(name: 'CalendarWidgetProvider', androidName: 'CalendarWidgetProvider');
   }
 
-  void _editTask(TaskItem existingTask) async {
-    String title = existingTask.title;
-    DateTime selectedDate = existingTask.dueDate;
+  Future<void> _showTaskDialog({TaskItem? existingTask}) async {
+    final bool isEditing = existingTask != null;
+    String title = existingTask?.title ?? '';
+    DateTime selectedDate = existingTask?.dueDate ?? DateTime.now();
+    TimeOfDay selectedTime = TimeOfDay.fromDateTime(selectedDate);
 
     await showDialog(
       context: context,
@@ -375,7 +378,7 @@ class _MainDashboardState extends State<MainDashboard> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              title: const Text("Aufgabe bearbeiten"),
+              title: Text(isEditing ? "Aufgabe bearbeiten" : "Neue Aufgabe"),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -400,10 +403,36 @@ class _MainDashboardState extends State<MainDashboard> {
                             lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
                           );
                           if (date != null) {
-                            setDialogState(() => selectedDate = date);
+                            setDialogState(() {
+                              selectedDate = DateTime(
+                                date.year, date.month, date.day,
+                                selectedTime.hour, selectedTime.minute,
+                              );
+                            });
                           }
                         },
                         child: Text(DateFormat('EEE, d. MMM', 'de_DE').format(selectedDate)),
+                      ),
+                      const SizedBox(width: 12),
+                      const Icon(Icons.access_time, size: 20),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () async {
+                          final time = await showTimePicker(
+                            context: context,
+                            initialTime: selectedTime,
+                          );
+                          if (time != null) {
+                            setDialogState(() {
+                              selectedTime = time;
+                              selectedDate = DateTime(
+                                selectedDate.year, selectedDate.month, selectedDate.day,
+                                time.hour, time.minute,
+                              );
+                            });
+                          }
+                        },
+                        child: Text(selectedTime.format(context)),
                       ),
                     ],
                   ),
@@ -411,26 +440,31 @@ class _MainDashboardState extends State<MainDashboard> {
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text("Abbrechen")),
-                TextButton(
-                  onPressed: () {
-                    setState(() => _tasks.removeWhere((t) => t.id == existingTask.id));
-                    _saveTasks();
-                    Navigator.pop(context);
-                  },
-                  child: const Text("Löschen", style: TextStyle(color: Colors.red)),
-                ),
+                if (isEditing)
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _tasks.removeWhere((t) => t.id == existingTask.id));
+                      _saveTasks();
+                      Navigator.pop(context);
+                    },
+                    child: const Text("Löschen", style: TextStyle(color: Colors.red)),
+                  ),
                 TextButton(
                   onPressed: () {
                     if (title.isNotEmpty) {
                       setState(() {
-                        existingTask.title = title;
-                        existingTask.dueDate = selectedDate;
+                        if (isEditing) {
+                          existingTask.title = title;
+                          existingTask.dueDate = selectedDate;
+                        } else {
+                          _tasks.add(TaskItem(title, dueDate: selectedDate));
+                        }
                       });
                       _saveTasks();
                       Navigator.pop(context);
                     }
                   },
-                  child: const Text("Speichern"),
+                  child: Text(isEditing ? "Speichern" : "Hinzufügen"),
                 ),
               ],
             );
@@ -599,6 +633,11 @@ class _MainDashboardState extends State<MainDashboard> {
     });
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _showTaskDialog(),
+        tooltip: "Neue Aufgabe",
+        child: const Icon(Icons.add),
+      ),
       appBar: AppBar(
         title: const Text("CalendarTasks"),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
@@ -695,7 +734,7 @@ class _MainDashboardState extends State<MainDashboard> {
                               setState(() => _tasks.removeWhere((t) => t.id == item.id));
                               _saveTasks();
                             },
-                            onEdit: () => _editTask(item),
+                            onEdit: () => _showTaskDialog(existingTask: item),
                           ),
                     );
                   },

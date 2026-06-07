@@ -50,7 +50,7 @@ class TaskCard extends StatelessWidget {
               ),
             ),
             subtitle: Text(
-              "Fällig: ${DateFormat('EEE, d. MMM', 'de_DE').format(task.dueDate)}",
+              "Fällig: ${DateFormat('EEE, d. MMM', 'de_DE').format(task.dueDate)}${task.dueDate.hour != 0 || task.dueDate.minute != 0 ? ' • ${DateFormat('HH:mm', 'de_DE').format(task.dueDate)}' : ''}",
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
             ),
             secondary: UrgencyBadge(date: task.dueDate, isDone: task.isDone),
