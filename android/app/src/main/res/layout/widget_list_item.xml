@@ -37,6 +37,22 @@
             android:layout_height="wrap_content"
             android:textColor="#757575"
             android:textSize="8sp" />
+        <TextView
+            android:id="@+id/item_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#9E9E9E"
+            android:textSize="7sp"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/item_ort"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#9E9E9E"
+            android:textSize="7sp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:visibility="gone" />
     </LinearLayout>
 
 </LinearLayout>

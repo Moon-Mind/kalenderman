@@ -139,7 +139,9 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
             arrayOf(
                 CalendarContract.Events.TITLE,
                 CalendarContract.Instances.BEGIN,
-                CalendarContract.Events.CALENDAR_ID
+                CalendarContract.Events.CALENDAR_ID,
+                CalendarContract.Events.EVENT_LOCATION,
+                CalendarContract.Instances.ALL_DAY
             ),
             "${CalendarContract.Events.CALENDAR_ID} IN ($idsArray) AND " +
                     "${CalendarContract.Events.DELETED} = 0",
@@ -152,8 +154,10 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
                 val title = c.getString(0) ?: "Unbenannt"
                 val begin = c.getLong(1)
                 val calId = c.getLong(2)
+                val location = c.getString(3) ?: ""
+                val isAllDay = c.getInt(4) != 0
                 val color = calMap[calId] ?: Color.parseColor("#2196F3")
-                events.add(CalendarEvent(title, begin, color))
+                events.add(CalendarEvent(title, begin, color, location, isAllDay))
             }
         }
 
@@ -183,11 +187,43 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         return tasks
     }
 
+    private fun isInCurrentWeek(timeMillis: Long): Boolean {
+        val now = Calendar.getInstance()
+        val dayOfWeek = now.get(Calendar.DAY_OF_WEEK)
+        val diffToMonday = if (dayOfWeek == Calendar.SUNDAY) -6 else Calendar.MONDAY - dayOfWeek
+        val monday = Calendar.getInstance().apply {
+            timeInMillis = now.timeInMillis
+            add(Calendar.DAY_OF_MONTH, diffToMonday)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val sunday = Calendar.getInstance().apply {
+            timeInMillis = monday.timeInMillis
+            add(Calendar.DAY_OF_MONTH, 6)
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        val target = Calendar.getInstance().apply { timeInMillis = timeMillis }
+        return target >= monday && target <= sunday
+    }
+
+    private val weekdayAbbrevs = arrayOf("So", "Mo", "Di", "Mi", "Do", "Fr", "Sa")
+
+    private fun getWeekdayAbbrev(timeMillis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = timeMillis }
+        val dayIndex = cal.get(Calendar.DAY_OF_WEEK) - 1
+        return weekdayAbbrevs.getOrElse(dayIndex) { "?" }
+    }
+
     private fun buildTimelineData(events: List<CalendarEvent>, tasks: List<TaskItem>): JSONArray {
         val allItems = mutableListOf<TimelineItem>()
-        
+
         for (event in events) {
-            allItems.add(TimelineItem(event.title, event.startMillis, event.color, true))
+            allItems.add(TimelineItem(event.title, event.startMillis, event.color, true, event.location, event.isAllDay))
         }
         for (task in tasks) {
             allItems.add(TimelineItem(task.title, task.dueDateMillis, Color.parseColor("#2196F3"), false))
@@ -231,14 +267,27 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
                 }
             }
 
-            val dateFormat = SimpleDateFormat("EEE, d. MMM", Locale.GERMANY)
-            val dateText = "${if (item.isEvent) "Termin" else "Aufgabe"} • ${dateFormat.format(Date(item.timeMillis))}"
+            val hasTime = !item.isAllDay && (itemCal.get(Calendar.HOUR_OF_DAY) != 0 || itemCal.get(Calendar.MINUTE) != 0)
+            val timeStr = if (hasTime) {
+                SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(item.timeMillis))
+            } else ""
+
+            val dateText: String
+            if (isInCurrentWeek(item.timeMillis) && dayDiff > 1) {
+                val abbrev = getWeekdayAbbrev(item.timeMillis)
+                dateText = "${if (item.isEvent) "Termin" else "Aufgabe"} • $abbrev"
+            } else {
+                val dateFormat = SimpleDateFormat("EEE, d. MMM", Locale.GERMANY)
+                dateText = "${if (item.isEvent) "Termin" else "Aufgabe"} • ${dateFormat.format(Date(item.timeMillis))}"
+            }
 
             val obj = JSONObject().apply {
                 put("title", item.title)
                 put("days", daysText)
                 put("date", dateText)
                 put("color", String.format("#%08X", urgencyColor))
+                put("time", timeStr)
+                put("ort", item.location)
             }
 
             timeline.put(obj)
@@ -266,7 +315,9 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
     data class CalendarEvent(
         val title: String,
         val startMillis: Long,
-        val color: Int
+        val color: Int,
+        val location: String = "",
+        val isAllDay: Boolean = false
     )
 
     data class TaskItem(
@@ -278,6 +329,8 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         val title: String,
         val timeMillis: Long,
         val color: Int,
-        val isEvent: Boolean
+        val isEvent: Boolean,
+        val location: String = "",
+        val isAllDay: Boolean = false
     )
 }

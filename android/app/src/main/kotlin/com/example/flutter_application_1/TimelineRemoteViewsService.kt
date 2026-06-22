@@ -49,9 +49,12 @@ class TimelineRemoteViewsFactory(
         val days = item.getString("days")
         val date = item.getString("date")
         val colorHex = item.optString("color", "#2196F3")
+        val timeStr = item.optString("time", "")
+        val ortStr = item.optString("ort", "")
 
         val titleColor = if (isDarkMode) "#E0E0E0" else "#212121"
         val dateColor = if (isDarkMode) "#9E9E9E" else "#757575"
+        val subColor = if (isDarkMode) "#757575" else "#9E9E9E"
 
         val views = RemoteViews(context.packageName, R.layout.widget_list_item).apply {
             setTextViewText(R.id.item_title, title)
@@ -59,6 +62,22 @@ class TimelineRemoteViewsFactory(
             setTextViewText(R.id.item_days, days)
             setTextColor(R.id.item_title, Color.parseColor(titleColor))
             setTextColor(R.id.item_date, Color.parseColor(dateColor))
+
+            if (timeStr.isNotEmpty()) {
+                setTextViewText(R.id.item_time, timeStr)
+                setTextColor(R.id.item_time, Color.parseColor(subColor))
+                setViewVisibility(R.id.item_time, android.view.View.VISIBLE)
+            } else {
+                setViewVisibility(R.id.item_time, android.view.View.GONE)
+            }
+
+            if (ortStr.isNotEmpty()) {
+                setTextViewText(R.id.item_ort, ortStr)
+                setTextColor(R.id.item_ort, Color.parseColor(subColor))
+                setViewVisibility(R.id.item_ort, android.view.View.VISIBLE)
+            } else {
+                setViewVisibility(R.id.item_ort, android.view.View.GONE)
+            }
 
             try {
                 setInt(R.id.item_days, "setBackgroundColor", Color.parseColor(colorHex))

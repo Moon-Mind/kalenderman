@@ -348,13 +348,22 @@ class _MainDashboardState extends State<MainDashboard> {
       }
 
       final bool hasTime = start.hour != 0 || start.minute != 0;
-      String dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)}${hasTime ? ' ${DateFormat('HH:mm', 'de_DE').format(start)}' : ''}";
+      final String timeStr = hasTime ? DateFormat('HH:mm', 'de_DE').format(start) : '';
+      String dateText;
+      if (_isInCurrentWeek(start) && dayDiff > 1) {
+        dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('E', 'de_DE').format(start)}";
+      } else {
+        dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)}";
+      }
+      final String ort = item is Event ? (item.location ?? '') : '';
 
       timelineData.add({
         'title': title,
         'days': daysText,
         'date': dateText,
         'color': '#${urgencyColor.toARGB32().toRadixString(16).padLeft(8, '0')}',
+        'time': timeStr,
+        'ort': ort,
       });
     }
 
@@ -759,6 +768,14 @@ class _MainDashboardState extends State<MainDashboard> {
     );
   }
 
+  bool _isInCurrentWeek(DateTime date) {
+    final now = DateTime.now();
+    final monday = now.subtract(Duration(days: now.weekday - 1));
+    final sunday = monday.add(const Duration(days: 6));
+    final target = DateTime(date.year, date.month, date.day);
+    return !target.isBefore(monday) && !target.isAfter(sunday);
+  }
+
   Color _getEventAccentColor(Event event) {
     Color accentColor = Colors.grey;
     final calId = event.calendarId;
@@ -807,10 +824,6 @@ class _MainDashboardState extends State<MainDashboard> {
                   : "Ganztägig"),
               const SizedBox(height: 12),
               _detailRow(Icons.folder, "Kalender", cal.name ?? "Unbekannt"),
-              if (event.eventId != null) ...[
-                const SizedBox(height: 12),
-                _detailRow(Icons.tag, "ID", event.eventId!),
-              ],
               const SizedBox(height: 20),
             ],
           ),

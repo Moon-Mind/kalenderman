@@ -3,6 +3,14 @@ import 'package:intl/intl.dart';
 import '../models/task_item.dart';
 import 'urgency_badge.dart';
 
+bool _isInCurrentWeek(DateTime date) {
+  final now = DateTime.now();
+  final monday = now.subtract(Duration(days: now.weekday - 1));
+  final sunday = monday.add(const Duration(days: 6));
+  final target = DateTime(date.year, date.month, date.day);
+  return !target.isBefore(monday) && !target.isAfter(sunday);
+}
+
 class TaskCard extends StatelessWidget {
   final TaskItem task;
   final ValueChanged<bool?> onToggleDone;
@@ -50,7 +58,15 @@ class TaskCard extends StatelessWidget {
               ),
             ),
             subtitle: Text(
-              "Fällig: ${DateFormat('EEE, d. MMM', 'de_DE').format(task.dueDate)}${task.dueDate.hour != 0 || task.dueDate.minute != 0 ? ' • ${DateFormat('HH:mm', 'de_DE').format(task.dueDate)}' : ''}",
+              () {
+                final hasTime = task.dueDate.hour != 0 || task.dueDate.minute != 0;
+                final timeStr = hasTime ? DateFormat('HH:mm', 'de_DE').format(task.dueDate) : '';
+                final dayStr = _isInCurrentWeek(task.dueDate) && !hasTime
+                    ? DateFormat('E', 'de_DE').format(task.dueDate)
+                    : DateFormat('EEE, d. MMM', 'de_DE').format(task.dueDate);
+                final dateStr = hasTime ? '$dayStr $timeStr' : dayStr;
+                return 'Fällig: $dateStr';
+              }(),
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
             ),
             secondary: UrgencyBadge(date: task.dueDate, isDone: task.isDone),
