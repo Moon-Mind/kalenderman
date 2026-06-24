@@ -9,9 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/services.dart';
-import 'models/task_item.dart';
 import 'widgets/event_card.dart';
-import 'widgets/task_card.dart';
 import 'widgets/calendar_widget.dart';
 
 const _seedColor = Color(0xFF6750A4);
@@ -113,9 +111,7 @@ class _MainDashboardState extends State<MainDashboard> {
   List<Calendar> _calendars = [];
   Set<String> _selectedCalendarIds = {};
   List<Event> _events = [];
-  List<TaskItem> _tasks = [];
   bool _isLoading = false;
-  bool _showCompleted = true;
   int _lookaheadDays = 182;
   bool _isInitializing = true;
   DateTime _currentMonth = DateTime.now();
@@ -144,23 +140,14 @@ class _MainDashboardState extends State<MainDashboard> {
 
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
-    final String? tasksJson = prefs.getString('saved_tasks');
 
     setState(() {
-      _showCompleted = prefs.getBool('settings_show_completed') ?? true;
       _lookaheadDays = prefs.getInt('settings_lookahead') ?? 182;
       _selectedCalendarIds = (prefs.getStringList('settings_selected_calendars') ?? []).toSet();
-      if (tasksJson != null) {
-        _tasks = (jsonDecode(tasksJson) as List<dynamic>).map((item) => TaskItem.fromJson(item)).toList();
-      }
     });
 
-    // Sync to HomeWidget for the background worker
     HomeWidget.saveWidgetData<int>('settings_lookahead', _lookaheadDays);
     HomeWidget.saveWidgetData<String>('settings_selected_calendars', jsonEncode(_selectedCalendarIds.toList()));
-    if (tasksJson != null) {
-      HomeWidget.saveWidgetData<String>('saved_tasks', tasksJson);
-    }
 
     await _fetchLocalEvents();
 
@@ -170,24 +157,11 @@ class _MainDashboardState extends State<MainDashboard> {
 
   Future<void> _saveSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('settings_show_completed', _showCompleted);
     await prefs.setInt('settings_lookahead', _lookaheadDays);
     await prefs.setStringList('settings_selected_calendars', _selectedCalendarIds.toList());
     
-    // Also save to HomeWidget for the background worker
     HomeWidget.saveWidgetData<int>('settings_lookahead', _lookaheadDays);
     HomeWidget.saveWidgetData<String>('settings_selected_calendars', jsonEncode(_selectedCalendarIds.toList()));
-  }
-
-  Future<void> _saveTasks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String encoded = jsonEncode(_tasks.map((t) => t.toJson()).toList());
-    await prefs.setString('saved_tasks', encoded);
-    
-    // Also save to HomeWidget for the background worker
-    HomeWidget.saveWidgetData<String>('saved_tasks', encoded);
-
-    _updateWidget();
   }
 
   Future<void> _fetchLocalEvents() async {
@@ -297,12 +271,8 @@ class _MainDashboardState extends State<MainDashboard> {
   }
 
   void _updateWidget() {
-    final List<dynamic> timeline = [..._tasks.where((t) => !t.isDone), ..._events];
-    timeline.sort((a, b) {
-      DateTime dateA = a is Event ? a.start!.toLocal() : (a as TaskItem).dueDate;
-      DateTime dateB = b is Event ? b.start!.toLocal() : (b as TaskItem).dueDate;
-      return dateA.compareTo(dateB);
-    });
+    final List<Event> timeline = [..._events];
+    timeline.sort((a, b) => a.start!.compareTo(b.start!));
 
     final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     final isDark = brightness == Brightness.dark;
@@ -314,9 +284,8 @@ class _MainDashboardState extends State<MainDashboard> {
     final List<Map<String, String>> timelineData = [];
 
     for (var item in timeline) {
-      final bool isEvent = item is Event;
-      final String title = isEvent ? (item.title ?? "Unbenannt") : (item as TaskItem).title;
-      final DateTime start = isEvent ? (item.start?.toLocal() ?? DateTime.now()) : (item as TaskItem).dueDate;
+      final String title = item.title ?? "Unbenannt";
+      final DateTime start = item.start?.toLocal() ?? DateTime.now();
 
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
@@ -324,14 +293,12 @@ class _MainDashboardState extends State<MainDashboard> {
       final dayDiff = eventDay.difference(today).inDays;
 
       String daysText;
-      Color urgencyColor = isEvent ? Colors.purple : Colors.blue;
+      Color urgencyColor = Colors.purple;
 
-      if (item is Event) {
-        final calId = item.calendarId;
-        final cal = _calendars.firstWhere((c) => c.id == calId, orElse: () => Calendar());
-        if (cal.color != null) {
-          urgencyColor = Color(cal.color!);
-        }
+      final calId = item.calendarId;
+      final cal = _calendars.firstWhere((c) => c.id == calId, orElse: () => Calendar());
+      if (cal.color != null) {
+        urgencyColor = Color(cal.color!);
       }
 
       if (dayDiff < 0) {
@@ -339,23 +306,24 @@ class _MainDashboardState extends State<MainDashboard> {
         urgencyColor = Colors.grey;
       } else if (dayDiff == 0) {
         daysText = "Heute";
-        if (urgencyColor == Colors.purple || urgencyColor == Colors.blue) urgencyColor = Colors.redAccent;
+        urgencyColor = Colors.redAccent;
       } else if (dayDiff == 1) {
         daysText = "Morgen";
-        if (urgencyColor == Colors.purple || urgencyColor == Colors.blue) urgencyColor = Colors.orangeAccent;
+        urgencyColor = Colors.orangeAccent;
       } else {
         daysText = "$dayDiff";
       }
 
-      final bool hasTime = start.hour != 0 || start.minute != 0;
-      final String timeStr = hasTime ? DateFormat('HH:mm', 'de_DE').format(start) : '';
+      final isAllDay = item.allDay ?? false;
+      final timeStr = isAllDay ? 'Ganztägig' : DateFormat('HH:mm', 'de_DE').format(start);
+
       String dateText;
       if (_isInCurrentWeek(start) && dayDiff > 1) {
-        dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('E', 'de_DE').format(start)}";
+        dateText = "Termin • ${DateFormat('E', 'de_DE').format(start)} $timeStr";
       } else {
-        dateText = "${isEvent ? 'Termin' : 'Aufgabe'} • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)}";
+        dateText = "Termin • ${DateFormat('EEE, d. MMM', 'de_DE').format(start)} $timeStr";
       }
-      final String ort = item is Event ? (item.location ?? '') : '';
+      final String ort = item.location ?? '';
 
       timelineData.add({
         'title': title,
@@ -370,118 +338,12 @@ class _MainDashboardState extends State<MainDashboard> {
     HomeWidget.saveWidgetData<String>('timeline_json', jsonEncode(timelineData));
     if (timeline.isNotEmpty) {
       final first = timeline.first;
-      HomeWidget.saveWidgetData<String>('widget_tap_title', first is Event ? (first.title ?? "Unbenannt") : (first as TaskItem).title);
+      HomeWidget.saveWidgetData<String>('widget_tap_title', first.title ?? "Unbenannt");
     }
     HomeWidget.updateWidget(name: 'CalendarWidgetProvider', androidName: 'CalendarWidgetProvider');
   }
 
-  Future<void> _showTaskDialog({TaskItem? existingTask}) async {
-    final bool isEditing = existingTask != null;
-    String title = existingTask?.title ?? '';
-    DateTime selectedDate = existingTask?.dueDate ?? DateTime.now();
-    TimeOfDay selectedTime = TimeOfDay.fromDateTime(selectedDate);
 
-    await showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: Text(isEditing ? "Aufgabe bearbeiten" : "Neue Aufgabe"),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: TextEditingController(text: title)..selection = TextSelection.collapsed(offset: title.length),
-                    onChanged: (v) => title = v,
-                    autofocus: true,
-                    decoration: const InputDecoration(hintText: "Was steht an?"),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      const Icon(Icons.calendar_month, size: 20),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () async {
-                          final date = await showDatePicker(
-                            context: context,
-                            locale: const Locale('de', 'DE'),
-                            initialDate: selectedDate,
-                            firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                            lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
-                          );
-                          if (date != null) {
-                            setDialogState(() {
-                              selectedDate = DateTime(
-                                date.year, date.month, date.day,
-                                selectedTime.hour, selectedTime.minute,
-                              );
-                            });
-                          }
-                        },
-                        child: Text(DateFormat('EEE, d. MMM', 'de_DE').format(selectedDate)),
-                      ),
-                      const SizedBox(width: 12),
-                      const Icon(Icons.access_time, size: 20),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () async {
-                          final time = await showTimePicker(
-                            context: context,
-                            initialTime: selectedTime,
-                          );
-                          if (time != null) {
-                            setDialogState(() {
-                              selectedTime = time;
-                              selectedDate = DateTime(
-                                selectedDate.year, selectedDate.month, selectedDate.day,
-                                time.hour, time.minute,
-                              );
-                            });
-                          }
-                        },
-                        child: Text(selectedTime.format(context)),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text("Abbrechen")),
-                if (isEditing)
-                  TextButton(
-                    onPressed: () {
-                      setState(() => _tasks.removeWhere((t) => t.id == existingTask.id));
-                      _saveTasks();
-                      Navigator.pop(context);
-                    },
-                    child: const Text("Löschen", style: TextStyle(color: Colors.red)),
-                  ),
-                TextButton(
-                  onPressed: () {
-                    if (title.isNotEmpty) {
-                      setState(() {
-                        if (isEditing) {
-                          existingTask.title = title;
-                          existingTask.dueDate = selectedDate;
-                        } else {
-                          _tasks.add(TaskItem(title, dueDate: selectedDate));
-                        }
-                      });
-                      _saveTasks();
-                      Navigator.pop(context);
-                    }
-                  },
-                  child: Text(isEditing ? "Speichern" : "Hinzufügen"),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
 
   void _showSettings() {
     showModalBottomSheet(
@@ -499,16 +361,6 @@ class _MainDashboardState extends State<MainDashboard> {
                 children: [
                   const Text("Einstellungen", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 16),
-                  SwitchListTile(
-                    title: const Text("Erledigte Aufgaben anzeigen"),
-                    subtitle: const Text("Zeigt auch abgehakte Aufgaben in der Timeline"),
-                    value: _showCompleted,
-                    onChanged: (v) {
-                      setSettingsState(() => _showCompleted = v);
-                      setState(() => _showCompleted = v);
-                      _saveSettings();
-                    },
-                  ),
                   ListTile(
                     title: const Text("Vorschau-Zeitraum"),
                     subtitle: Text("Zeige Termine für die nächsten $_lookaheadDays Tage"),
@@ -565,34 +417,6 @@ class _MainDashboardState extends State<MainDashboard> {
                       _themeButton(Icons.brightness_3, "Dunkel", ThemeMode.dark),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Center(
-                    child: TextButton.icon(
-                      onPressed: () {
-                        showDialog(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text("Alle Aufgaben löschen?"),
-                            content: const Text("Dies kann nicht rückgängig gemacht werden."),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Abbrechen")),
-                              TextButton(
-                                onPressed: () {
-                                  setState(() => _tasks.clear());
-                                  _saveTasks();
-                                  Navigator.pop(ctx);
-                                  Navigator.pop(context);
-                                },
-                                child: const Text("Löschen", style: TextStyle(color: Colors.red)),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.delete_forever, color: Colors.red),
-                      label: const Text("Alle Aufgaben löschen", style: TextStyle(color: Colors.red)),
-                    ),
-                  ),
                   const SizedBox(height: 24),
                 ],
               ),
@@ -618,35 +442,19 @@ class _MainDashboardState extends State<MainDashboard> {
 
   @override
   Widget build(BuildContext context) {
-    final List<dynamic> allItems = [
-      ..._tasks.where((t) => _showCompleted || !t.isDone),
-      ..._events,
-    ];
-
-    final List<dynamic> timeline = _selectedDate == null
-        ? allItems
-        : allItems.where((item) {
-            final d = item is Event
-                ? item.start?.toLocal()
-                : (item as TaskItem).dueDate;
+    final List<Event> timeline = _selectedDate == null
+        ? _events
+        : _events.where((item) {
+            final d = item.start?.toLocal();
             if (d == null) return false;
             return d.year == _selectedDate!.year &&
                 d.month == _selectedDate!.month &&
                 d.day == _selectedDate!.day;
           }).toList();
 
-    timeline.sort((a, b) {
-      DateTime dateA = a is Event ? a.start!.toLocal() : (a as TaskItem).dueDate;
-      DateTime dateB = b is Event ? b.start!.toLocal() : (b as TaskItem).dueDate;
-      return dateA.compareTo(dateB);
-    });
+    timeline.sort((a, b) => a.start!.compareTo(b.start!));
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showTaskDialog(),
-        tooltip: "Neue Aufgabe",
-        child: const Icon(Icons.add),
-      ),
       appBar: AppBar(
         title: const Text("CalendarTasks"),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
@@ -676,7 +484,6 @@ class _MainDashboardState extends State<MainDashboard> {
               currentMonth: _currentMonth,
               selectedDate: _selectedDate,
               events: _events,
-              tasks: _tasks,
               onMonthChanged: (m) => setState(() => _currentMonth = m),
               onDateSelected: (d) => setState(() => _selectedDate = d),
             ))),
@@ -726,25 +533,12 @@ class _MainDashboardState extends State<MainDashboard> {
                     final item = timeline[i];
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                      child: item is Event
-                        ? EventCard(
-                            event: item,
-                            eventDate: item.start?.toLocal() ?? DateTime.now(),
-                            accentColor: _getEventAccentColor(item),
-                            onTap: () => _showEventDetails(item),
-                          )
-                        : TaskCard(
-                            task: item as TaskItem,
-                            onToggleDone: (v) {
-                              setState(() => item.isDone = v!);
-                              _saveTasks();
-                            },
-                            onDelete: () {
-                              setState(() => _tasks.removeWhere((t) => t.id == item.id));
-                              _saveTasks();
-                            },
-                            onEdit: () => _showTaskDialog(existingTask: item),
-                          ),
+                      child: EventCard(
+                        event: item,
+                        eventDate: item.start?.toLocal() ?? DateTime.now(),
+                        accentColor: _getEventAccentColor(item),
+                        onTap: () => _showEventDetails(item),
+                      ),
                     );
                   },
                   childCount: timeline.length,

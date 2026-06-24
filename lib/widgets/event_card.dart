@@ -62,13 +62,12 @@ class EventCard extends StatelessWidget {
                   ),
                   Text(
                     () {
-                      final hasTime = eventDate.hour != 0 || eventDate.minute != 0;
-                      final timeStr = hasTime ? DateFormat('HH:mm', 'de_DE').format(eventDate) : '';
+                      final isAllDay = event.allDay ?? false;
+                      final timeStr = isAllDay ? 'Ganztägig' : DateFormat('HH:mm', 'de_DE').format(eventDate);
                       final dayStr = _isInCurrentWeek(eventDate)
                           ? DateFormat('E', 'de_DE').format(eventDate)
                           : DateFormat('EEE, d. MMM', 'de_DE').format(eventDate);
-                      final dateStr = hasTime ? '$dayStr $timeStr' : dayStr;
-                      return 'Termin • $dateStr';
+                      return 'Termin • $dayStr $timeStr';
                     }(),
                     style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
                   ),

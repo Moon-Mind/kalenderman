@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:device_calendar/device_calendar.dart';
-import '../models/task_item.dart';
-
 class CalendarWidget extends StatelessWidget {
   final DateTime currentMonth;
   final DateTime? selectedDate;
   final List<Event> events;
-  final List<TaskItem> tasks;
   final ValueChanged<DateTime> onMonthChanged;
   final ValueChanged<DateTime?> onDateSelected;
 
@@ -16,7 +13,6 @@ class CalendarWidget extends StatelessWidget {
     required this.currentMonth,
     this.selectedDate,
     required this.events,
-    required this.tasks,
     required this.onMonthChanged,
     required this.onDateSelected,
   });
@@ -40,12 +36,6 @@ class CalendarWidget extends StatelessWidget {
         eventDays.add(d.day);
       }
     }
-    for (var t in tasks) {
-      if (t.dueDate.year == currentMonth.year && t.dueDate.month == currentMonth.month) {
-        eventDays.add(t.dueDate.day);
-      }
-    }
-
     const weekdayHeaders = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"];
 
     return Container(
