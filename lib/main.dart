@@ -181,8 +181,14 @@ class _MainDashboardState extends State<MainDashboard> {
         final retrievedCalendars = calendarsResult.data!;
         setState(() => _calendars = retrievedCalendars);
 
-        if (_selectedCalendarIds.isEmpty && retrievedCalendars.isNotEmpty) {
-          _selectedCalendarIds = retrievedCalendars.map((c) => c.id!).toSet();
+        final validCalendars = retrievedCalendars.where((c) => c.id != null).toList();
+        if (validCalendars.isEmpty) {
+          _showError("Keine Kalender mit gültiger ID gefunden (${retrievedCalendars.length} insgesamt)");
+          return;
+        }
+
+        if (_selectedCalendarIds.isEmpty && validCalendars.isNotEmpty) {
+          _selectedCalendarIds = validCalendars.map((c) => c.id!).toSet();
           _saveSettings();
         }
 
@@ -191,7 +197,7 @@ class _MainDashboardState extends State<MainDashboard> {
         final startOfToday = DateTime(now.year, now.month, now.day);
         final end = startOfToday.add(Duration(days: _lookaheadDays));
 
-        for (var calendar in retrievedCalendars) {
+        for (var calendar in validCalendars) {
           if (_selectedCalendarIds.contains(calendar.id)) {
             final eventsResult = await _deviceCalendarPlugin.retrieveEvents(
               calendar.id,
@@ -203,7 +209,9 @@ class _MainDashboardState extends State<MainDashboard> {
           }
         }
         
-        allEvents.sort((a, b) => a.start!.compareTo(b.start!));
+        if (allEvents.isNotEmpty) {
+          allEvents.sort((a, b) => a.start!.compareTo(b.start!));
+        }
 
         final List<Event> uniqueEvents = [];
         final Set<String> seenEventKeys = {}; 
@@ -217,8 +225,14 @@ class _MainDashboardState extends State<MainDashboard> {
         
         setState(() => _events = uniqueEvents);
         _updateWidget();
+      } else {
+        final errMsg = calendarsResult.errors.isNotEmpty
+            ? calendarsResult.errors.first.errorMessage
+            : "Unbekannter Fehler beim Abrufen der Kalender";
+        _showError("Kalender konnten nicht geladen werden: $errMsg");
       }
     } catch (e) {
+      _showError("Fehler beim Laden der Kalenderdaten: $e");
       debugPrint("Fehler beim Laden: $e");
     } finally {
       if (!_isInitializing) setState(() => _isLoading = false);
@@ -387,22 +401,26 @@ class _MainDashboardState extends State<MainDashboard> {
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: Text("Kalender Auswahl", style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
+                  Text("${_calendars.length} Kalender gefunden", style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                  const SizedBox(height: 4),
                   ..._calendars.map((calendar) => CheckboxListTile(
-                    title: Text(calendar.name ?? "Unbenannt"),
-                    subtitle: Text(calendar.accountName ?? ""),
-                    value: _selectedCalendarIds.contains(calendar.id),
-                    onChanged: (selected) {
-                      setSettingsState(() {
-                        if (selected == true) {
-                          _selectedCalendarIds.add(calendar.id!);
-                        } else {
-                          _selectedCalendarIds.remove(calendar.id);
-                        }
-                      });
-                      setState(() {});
-                      _saveSettings();
-                      _fetchLocalEvents();
-                    },
+                    title: Text(calendar.name ?? "Unbenannt", style: TextStyle(color: calendar.name == null ? Colors.orange : null)),
+                    subtitle: Text("${calendar.accountName ?? ""}  •  ID: ${calendar.id ?? "null"}"),
+                    value: calendar.id != null && _selectedCalendarIds.contains(calendar.id),
+                    onChanged: calendar.id == null
+                        ? null
+                        : (selected) {
+                            setSettingsState(() {
+                              if (selected == true) {
+                                _selectedCalendarIds.add(calendar.id!);
+                              } else {
+                                _selectedCalendarIds.remove(calendar.id);
+                              }
+                            });
+                            setState(() {});
+                            _saveSettings();
+                            _fetchLocalEvents();
+                          },
                   )),
                   const Divider(),
                   const Padding(

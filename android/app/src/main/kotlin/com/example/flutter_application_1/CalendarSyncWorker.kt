@@ -58,10 +58,7 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
             preloadCalendarData()
             val events = fetchDeviceCalendarEvents(lookaheadDays, selectedCalendarIds)
             
-            val tasksJson = prefs.getString("saved_tasks", null)
-            val tasks = fetchTasks(tasksJson)
-            
-            val timelineData = buildTimelineData(events, tasks)
+            val timelineData = buildTimelineData(events)
 
             val currentIsDark = prefs.getBoolean("is_dark_mode", false)
             val currentPrimary = prefs.getString("primary_color", if (currentIsDark) "#D0BCFF" else "#6750A4") ?: "#6750A4"
@@ -164,29 +161,6 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         return events
     }
 
-    private fun fetchTasks(tasksJson: String?): List<TaskItem> {
-        if (tasksJson == null) return emptyList()
-        val tasks = mutableListOf<TaskItem>()
-        try {
-            val array = JSONArray(tasksJson)
-            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                if (!obj.getBoolean("isDone")) {
-                    val title = obj.getString("title")
-                    val dueDateStr = obj.getString("dueDate")
-                    val date = isoFormat.parse(dueDateStr.take(19)) // Take first 19 chars for yyyy-MM-ddTHH:mm:ss
-                    if (date != null) {
-                        tasks.add(TaskItem(title, date.time))
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("CalendarSyncWorker", "Error parsing tasks", e)
-        }
-        return tasks
-    }
-
     private fun isInCurrentWeek(timeMillis: Long): Boolean {
         val now = Calendar.getInstance()
         val dayOfWeek = now.get(Calendar.DAY_OF_WEEK)
@@ -219,26 +193,15 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         return weekdayAbbrevs.getOrElse(dayIndex) { "?" }
     }
 
-    private fun buildTimelineData(events: List<CalendarEvent>, tasks: List<TaskItem>): JSONArray {
-        val allItems = mutableListOf<TimelineItem>()
-
-        for (event in events) {
-            allItems.add(TimelineItem(event.title, event.startMillis, event.color, true, event.location, event.isAllDay))
-        }
-        for (task in tasks) {
-            allItems.add(TimelineItem(task.title, task.dueDateMillis, Color.parseColor("#2196F3"), false))
-        }
-
-        allItems.sortBy { it.timeMillis }
-
+    private fun buildTimelineData(events: List<CalendarEvent>): JSONArray {
         val timeline = JSONArray()
         val now = Calendar.getInstance()
         val today = Calendar.getInstance().apply {
             set(now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
         }
 
-        for (item in allItems) {
-            val itemCal = Calendar.getInstance().apply { timeInMillis = item.timeMillis }
+        for (event in events) {
+            val itemCal = Calendar.getInstance().apply { timeInMillis = event.startMillis }
             val itemDay = Calendar.getInstance().apply {
                 set(itemCal.get(Calendar.YEAR), itemCal.get(Calendar.MONTH), itemCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
             }
@@ -246,7 +209,7 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
             val dayDiff = ((itemDay.timeInMillis - today.timeInMillis) / (1000 * 60 * 60 * 24)).toInt()
 
             val daysText: String
-            var urgencyColor: Int
+            var urgencyColor = event.color
 
             when {
                 dayDiff < 0 -> {
@@ -261,33 +224,27 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
                     daysText = "Morgen"
                     urgencyColor = Color.parseColor("#FF9800")
                 }
-                else -> {
-                    daysText = dayDiff.toString()
-                    urgencyColor = item.color
-                }
+                else -> daysText = dayDiff.toString()
             }
 
-            val hasTime = !item.isAllDay && (itemCal.get(Calendar.HOUR_OF_DAY) != 0 || itemCal.get(Calendar.MINUTE) != 0)
-            val timeStr = if (hasTime) {
-                SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(item.timeMillis))
-            } else ""
+            val timeStr = if (event.isAllDay) "Ganztägig" else SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(event.startMillis))
 
             val dateText: String
-            if (isInCurrentWeek(item.timeMillis) && dayDiff > 1) {
-                val abbrev = getWeekdayAbbrev(item.timeMillis)
-                dateText = "${if (item.isEvent) "Termin" else "Aufgabe"} • $abbrev"
+            if (isInCurrentWeek(event.startMillis) && dayDiff > 1) {
+                val abbrev = getWeekdayAbbrev(event.startMillis)
+                dateText = "Termin • $abbrev $timeStr"
             } else {
                 val dateFormat = SimpleDateFormat("EEE, d. MMM", Locale.GERMANY)
-                dateText = "${if (item.isEvent) "Termin" else "Aufgabe"} • ${dateFormat.format(Date(item.timeMillis))}"
+                dateText = "Termin • ${dateFormat.format(Date(event.startMillis))} $timeStr"
             }
 
             val obj = JSONObject().apply {
-                put("title", item.title)
+                put("title", event.title)
                 put("days", daysText)
                 put("date", dateText)
                 put("color", String.format("#%08X", urgencyColor))
                 put("time", timeStr)
-                put("ort", item.location)
+                put("ort", event.location)
             }
 
             timeline.put(obj)
@@ -316,20 +273,6 @@ class CalendarSyncWorker(context: Context, params: WorkerParameters) : Coroutine
         val title: String,
         val startMillis: Long,
         val color: Int,
-        val location: String = "",
-        val isAllDay: Boolean = false
-    )
-
-    data class TaskItem(
-        val title: String,
-        val dueDateMillis: Long
-    )
-
-    data class TimelineItem(
-        val title: String,
-        val timeMillis: Long,
-        val color: Int,
-        val isEvent: Boolean,
         val location: String = "",
         val isAllDay: Boolean = false
     )
