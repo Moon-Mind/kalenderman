@@ -1,74 +1,63 @@
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/settings_model.dart';
+import '../models/event_model.dart' show CalendarViewType;
+import '../theme/app_theme.dart';
 
 class SettingsService {
-  Future<PreferencesData> load() async {
+  static const _keyThemeMode = 'theme_mode';
+  static const _keyAccentColor = 'accent_color';
+  static const _keyLookahead = 'lookahead_days';
+  static const _keyDefaultView = 'default_view';
+  static const _keyFirstDayOfWeek = 'first_day_of_week';
+  static const _keyShowWeekNumbers = 'show_week_numbers';
+  static const _keySelectedCalendars = 'selected_calendars';
+  static const _keyAccounts = 'accounts';
+
+  Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
-    return PreferencesData(
-      showCompleted: prefs.getBool('settings_show_completed') ?? true,
-      lookaheadDays: prefs.getInt('settings_lookahead') ?? 182,
-      selectedCalendarIds: (prefs.getStringList('settings_selected_calendars') ?? []).toSet(),
-      caldavUrl: prefs.getString('caldav_url') ?? "https://apidata.googleusercontent.com/caldav/v2/",
-      caldavUser: prefs.getString('caldav_user') ?? "",
-      caldavPassword: prefs.getString('caldav_password') ?? "",
-      caldavEnabled: prefs.getBool('caldav_enabled') ?? false,
+    return AppSettings(
+      themeMode: ThemeMode.values[prefs.getInt(_keyThemeMode) ?? ThemeMode.system.index],
+      accentColor: Color(prefs.getInt(_keyAccentColor) ?? AppTheme.defaultAccent.toARGB32()),
+      lookaheadDays: prefs.getInt(_keyLookahead) ?? 90,
+      defaultView: _parseView(prefs.getInt(_keyDefaultView) ?? 0),
+      firstDayOfWeek: prefs.getInt(_keyFirstDayOfWeek) ?? 1,
+      showWeekNumbers: prefs.getBool(_keyShowWeekNumbers) ?? false,
     );
   }
 
-  Future<void> save(PreferencesData data) async {
+  Future<void> save(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('settings_show_completed', data.showCompleted);
-    await prefs.setInt('settings_lookahead', data.lookaheadDays);
-    await prefs.setStringList('settings_selected_calendars', data.selectedCalendarIds.toList());
-    await prefs.setString('caldav_url', data.caldavUrl);
-    await prefs.setString('caldav_user', data.caldavUser);
-    await prefs.setString('caldav_password', data.caldavPassword);
-    await prefs.setBool('caldav_enabled', data.caldavEnabled);
+    await prefs.setInt(_keyThemeMode, settings.themeMode.index);
+    await prefs.setInt(_keyAccentColor, settings.accentColor.toARGB32());
+    await prefs.setInt(_keyLookahead, settings.lookaheadDays);
+    await prefs.setInt(_keyDefaultView, settings.defaultView.index);
+    await prefs.setInt(_keyFirstDayOfWeek, settings.firstDayOfWeek);
+    await prefs.setBool(_keyShowWeekNumbers, settings.showWeekNumbers);
   }
 
-  Future<void> saveTasks(List<Map<String, dynamic>> tasks) async {
+  Future<void> saveSelectedCalendars(Set<String> ids) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('saved_tasks', tasks.toString());
+    await prefs.setStringList(_keySelectedCalendars, ids.toList());
   }
 
-  Future<List<Map<String, dynamic>>?> loadTasks() async {
+  Future<Set<String>> loadSelectedCalendars() async {
     final prefs = await SharedPreferences.getInstance();
-    final String? tasksJson = prefs.getString('saved_tasks');
-    if (tasksJson == null) return null;
-    return null; // TODO: parse properly
+    return (prefs.getStringList(_keySelectedCalendars) ?? []).toSet();
   }
 
-  Future<void> saveGoogleCredentials(String credentialsJson) async {
+  Future<void> saveAccounts(String json) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('google_credentials', credentialsJson);
+    await prefs.setString(_keyAccounts, json);
   }
 
-  Future<String?> loadGoogleCredentials() async {
+  Future<String?> loadAccounts() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('google_credentials');
+    return prefs.getString(_keyAccounts);
   }
 
-  Future<void> clearGoogleCredentials() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('google_credentials');
+  CalendarViewType _parseView(int index) {
+    if (index < 0 || index >= CalendarViewType.values.length) return CalendarViewType.agenda;
+    return CalendarViewType.values[index];
   }
-}
-
-class PreferencesData {
-  final bool showCompleted;
-  final int lookaheadDays;
-  final Set<String> selectedCalendarIds;
-  final String caldavUrl;
-  final String caldavUser;
-  final String caldavPassword;
-  final bool caldavEnabled;
-
-  PreferencesData({
-    required this.showCompleted,
-    required this.lookaheadDays,
-    required this.selectedCalendarIds,
-    required this.caldavUrl,
-    required this.caldavUser,
-    required this.caldavPassword,
-    required this.caldavEnabled,
-  });
 }

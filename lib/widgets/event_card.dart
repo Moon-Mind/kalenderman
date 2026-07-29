@@ -1,83 +1,87 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:device_calendar/device_calendar.dart';
-import 'urgency_badge.dart';
-
-bool _isInCurrentWeek(DateTime date) {
-  final now = DateTime.now();
-  final monday = now.subtract(Duration(days: now.weekday - 1));
-  final sunday = monday.add(const Duration(days: 6));
-  final target = DateTime(date.year, date.month, date.day);
-  return !target.isBefore(monday) && !target.isAfter(sunday);
-}
+import '../models/event_model.dart';
 
 class EventCard extends StatelessWidget {
-  final Event event;
-  final DateTime eventDate;
-  final Color accentColor;
+  final EventModel event;
   final VoidCallback? onTap;
+  final bool compact;
 
   const EventCard({
     super.key,
     required this.event,
-    required this.eventDate,
-    required this.accentColor,
     this.onTap,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: cs.surface,
+          color: cs.surfaceContainerLow,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: cs.outlineVariant),
+          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.7)),
         ),
         child: Row(
           children: [
             Container(
-              width: 4,
-              height: 40,
+              width: 5,
+              height: compact ? 40 : 50,
               decoration: BoxDecoration(
-                color: accentColor,
-                borderRadius: BorderRadius.circular(2),
+                color: event.calendarColor.withValues(alpha: 0.5),
+                borderRadius: const BorderRadius.horizontal(left: Radius.circular(12)),
               ),
             ),
-            const SizedBox(width: 12),
-            UrgencyBadge(date: eventDate, isEvent: true, accentColor: accentColor),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    event.title ?? "Unbenannt",
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: cs.onSurface),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    () {
-                      final isAllDay = event.allDay ?? false;
-                      final timeStr = isAllDay ? 'Ganztägig' : DateFormat('HH:mm', 'de_DE').format(eventDate);
-                      final dayStr = _isInCurrentWeek(eventDate)
-                          ? DateFormat('E', 'de_DE').format(eventDate)
-                          : DateFormat('EEE, d. MMM', 'de_DE').format(eventDate);
-                      return 'Termin • $dayStr $timeStr';
-                    }(),
-                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
-                  ),
-                ],
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: compact ? 10 : 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      event.title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: compact ? 13 : 15,
+                        color: cs.onSurface,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _subtitle(context),
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: compact ? 11 : 12,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            Icon(Icons.chevron_right, size: 18, color: accentColor),
+            const Padding(
+              padding: EdgeInsets.only(right: 12),
+              child: Icon(Icons.chevron_right, size: 16),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  String _subtitle(BuildContext context) {
+    if (event.allDay) {
+      return 'Ganztägig';
+    }
+    final start = DateFormat('HH:mm', 'de_DE').format(event.start);
+    final endTime = event.effectiveEnd;
+    final endStr = DateFormat('HH:mm', 'de_DE').format(endTime);
+    return '$start – $endStr';
   }
 }
