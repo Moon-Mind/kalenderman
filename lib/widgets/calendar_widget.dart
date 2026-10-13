@@ -1,0 +1,151 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:device_calendar/device_calendar.dart';
+class CalendarWidget extends StatelessWidget {
+  final DateTime currentMonth;
+  final DateTime? selectedDate;
+  final List<Event> events;
+  final ValueChanged<DateTime> onMonthChanged;
+  final ValueChanged<DateTime?> onDateSelected;
+
+  const CalendarWidget({
+    super.key,
+    required this.currentMonth,
+    this.selectedDate,
+    required this.events,
+    required this.onMonthChanged,
+    required this.onDateSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final firstOfMonth = DateTime(currentMonth.year, currentMonth.month, 1);
+    final lastOfMonth = DateTime(currentMonth.year, currentMonth.month + 1, 0);
+    final firstWeekday = firstOfMonth.weekday % 7;
+    final daysInMonth = lastOfMonth.day;
+
+    final allEvents = events;
+
+    final Set<int> eventDays = {};
+    for (var e in allEvents) {
+      final d = e.start?.toLocal() ?? DateTime.now();
+      if (d.year == currentMonth.year && d.month == currentMonth.month) {
+        eventDays.add(d.day);
+      }
+    }
+    const weekdayHeaders = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"];
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () => onMonthChanged(DateTime(currentMonth.year, currentMonth.month - 1, 1)),
+                ),
+                Text(
+                  DateFormat('MMMM yyyy', 'de_DE').format(currentMonth),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () => onMonthChanged(DateTime(currentMonth.year, currentMonth.month + 1, 1)),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(children: weekdayHeaders.map((h) => Expanded(
+                  child: Center(
+                    child: Text(h, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cs.onSurfaceVariant)),
+                  ),
+                )).toList()),
+                ...List.generate((firstWeekday + daysInMonth + 6) ~/ 7, (weekIndex) {
+                  final startDay = weekIndex * 7 - firstWeekday + 1;
+                  return Row(children: List.generate(7, (col) {
+                    final day = startDay + col;
+                    if (day < 1 || day > daysInMonth) return const Expanded(child: SizedBox());
+                    final date = DateTime(currentMonth.year, currentMonth.month, day);
+                    final isDateToday = date == today;
+                    final isSelected = selectedDate == date;
+                    final hasEvent = eventDays.contains(day);
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: () => onDateSelected(selectedDate == date ? null : date),
+                        child: Container(
+                          margin: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? Theme.of(context).colorScheme.primaryContainer
+                                : isDateToday
+                                    ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.15)
+                                    : null,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                "$day",
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: isDateToday ? FontWeight.bold : FontWeight.normal,
+                                  color: isDateToday
+                                      ? cs.primary
+                                      : isSelected
+                                          ? cs.onPrimaryContainer
+                                          : cs.onSurface,
+                                ),
+                              ),
+                              if (hasEvent)
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  margin: const EdgeInsets.only(top: 2),
+                                  decoration: BoxDecoration(
+                                    color: isSelected ? cs.onPrimaryContainer : cs.primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }));
+                }),
+              ],
+            ),
+          ),
+          if (selectedDate != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: TextButton.icon(
+                onPressed: () => onDateSelected(null),
+                icon: const Icon(Icons.clear, size: 16),
+                label: const Text("Alle anzeigen"),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
