@@ -93,6 +93,14 @@ class SettingsScreen extends StatelessWidget {
             child: Column(
               children: [
                 ListTile(
+                  leading: const Icon(Icons.perm_contact_calendar_outlined),
+                  title: const Text('Alle Kalender abrufen'),
+                  subtitle: Text('${calendar.calendars.length} Kalender auf dem Gerät'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _requestCalendarAccess(context, calendar),
+                ),
+                const Divider(height: 1),
+                ListTile(
                   leading: const Icon(Icons.list),
                   title: const Text('Sichtbare Kalender'),
                   subtitle: Text('${calendar.selectedCalendarIds.length} von ${calendar.calendars.length} aktiv'),
@@ -201,6 +209,18 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _requestCalendarAccess(BuildContext context, CalendarProvider calendar) async {
+    final granted = await calendar.requestAllCalendarsAccess();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(granted
+            ? 'Kalenderzugriff erteilt (${calendar.calendars.length} Kalender gefunden)'
+            : 'Kalenderzugriff verweigert'),
       ),
     );
   }

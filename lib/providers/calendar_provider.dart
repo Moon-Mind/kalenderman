@@ -82,6 +82,16 @@ class CalendarProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<bool> requestAllCalendarsAccess() async {
+    final granted = await _deviceService.requestPermissions();
+    if (granted) {
+      await _fetchCalendars();
+      await _fetchEvents();
+    }
+    notifyListeners();
+    return granted;
+  }
+
   Future<void> fetchAll() async {
     _isLoading = true;
     notifyListeners();

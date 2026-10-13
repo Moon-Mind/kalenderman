@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/event_model.dart';
+import 'urgency_badge.dart';
 
 class EventCard extends StatelessWidget {
   final EventModel event;
@@ -65,9 +66,16 @@ class EventCard extends StatelessWidget {
                 ),
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.only(right: 12),
-              child: Icon(Icons.chevron_right, size: 16),
+            Padding(
+              padding: EdgeInsets.only(right: compact ? 12 : 8),
+              child: compact
+                  ? const Icon(Icons.chevron_right, size: 16)
+                  : UrgencyBadge(
+                      date: event.start,
+                      isEvent: true,
+                      isDone: event.isPast,
+                      accentColor: event.calendarColor,
+                    ),
             ),
           ],
         ),
