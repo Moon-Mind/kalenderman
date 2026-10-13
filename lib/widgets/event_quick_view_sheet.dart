@@ -4,14 +4,10 @@ import '../models/event_model.dart';
 
 class EventQuickViewSheet extends StatelessWidget {
   final EventModel event;
-  final VoidCallback? onEdit;
-  final VoidCallback? onDelete;
 
   const EventQuickViewSheet({
     super.key,
     required this.event,
-    this.onEdit,
-    this.onDelete,
   });
 
   @override
@@ -42,20 +38,6 @@ class EventQuickViewSheet extends StatelessWidget {
                   event.title,
                   style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
-              ),
-              PopupMenuButton<String>(
-                onSelected: (v) {
-                  if (v == 'edit') onEdit?.call();
-                  if (v == 'delete') onDelete?.call();
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'edit', child: Row(
-                    children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('Bearbeiten')],
-                  )),
-                  const PopupMenuItem(value: 'delete', child: Row(
-                    children: [Icon(Icons.delete_outline, size: 18), SizedBox(width: 8), Text('Löschen')],
-                  )),
-                ],
               ),
             ],
           ),
@@ -107,27 +89,6 @@ class EventQuickViewSheet extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 20),
-
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit, size: 16),
-                  label: const Text('Bearbeiten'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline, size: 16),
-                  label: const Text('Löschen'),
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                ),
-              ),
-            ],
-          ),
           const SizedBox(height: 8),
         ],
       ),

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../models/event_model.dart' show CalendarViewType;
 import '../providers/settings_provider.dart';
 import '../providers/calendar_provider.dart';
 import '../theme/app_theme.dart';
@@ -66,14 +65,6 @@ class SettingsScreen extends StatelessWidget {
           Card(
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.view_agenda),
-                  title: const Text('Standard-Ansicht'),
-                  subtitle: Text(_viewName(settings.defaultView)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _showViewPicker(context, settings),
-                ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.calendar_view_week),
                   title: const Text('Vorschau-Zeitraum'),
@@ -163,18 +154,6 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
-  String _viewName(CalendarViewType v) {
-    switch (v) {
-      case CalendarViewType.agenda: return 'Agenda';
-      case CalendarViewType.day: return 'Tag';
-      case CalendarViewType.threeDay: return '3 Tage';
-      case CalendarViewType.week: return 'Woche';
-      case CalendarViewType.month: return 'Monat';
-      case CalendarViewType.fullMonth: return 'Monat (voll)';
-      case CalendarViewType.year: return 'Jahr';
-    }
-  }
-
   void _showAccentColorPicker(BuildContext context, SettingsProvider settings) {
     showModalBottomSheet(
       context: context,
@@ -224,43 +203,6 @@ class SettingsScreen extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  void _showViewPicker(BuildContext context, SettingsProvider settings) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Standard-Ansicht', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          ),
-          ...CalendarViewType.values.map((v) => ListTile(
-            leading: _viewIcon(v),
-            title: Text(_viewName(v)),
-            trailing: settings.defaultView == v ? const Icon(Icons.check) : null,
-            onTap: () {
-              settings.setDefaultView(v);
-              Navigator.pop(ctx);
-            },
-          )),
-          const SizedBox(height: 16),
-        ],
-      ),
-    );
-  }
-
-  Icon _viewIcon(CalendarViewType v) {
-    switch (v) {
-      case CalendarViewType.agenda: return const Icon(Icons.list);
-      case CalendarViewType.day: return const Icon(Icons.today);
-      case CalendarViewType.threeDay: return const Icon(Icons.view_agenda);
-      case CalendarViewType.week: return const Icon(Icons.weekend);
-      case CalendarViewType.month: return const Icon(Icons.calendar_month);
-      case CalendarViewType.fullMonth: return const Icon(Icons.calendar_view_month);
-      case CalendarViewType.year: return const Icon(Icons.calendar_today);
-    }
   }
 
   void _showCalendarPicker(BuildContext context, CalendarProvider calendar) {
