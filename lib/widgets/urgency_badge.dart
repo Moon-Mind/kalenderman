@@ -20,19 +20,22 @@ class UrgencyBadge extends StatelessWidget {
     final today = DateTime(now.year, now.month, now.day);
     final targetDay = DateTime(date.year, date.month, date.day);
     final daysLeft = targetDay.difference(today).inDays;
+    final normalizedDaysLeft = daysLeft < 0 ? 0 : daysLeft;
 
     Color urgencyColor;
-    if (isDone || daysLeft < 0) {
-      urgencyColor = Colors.grey;
-    } else if (isEvent && accentColor != null) {
+    if (isEvent && accentColor != null) {
       urgencyColor = accentColor!;
-    } else if (daysLeft == 0) {
+    } else if (normalizedDaysLeft == 0) {
       urgencyColor = Colors.redAccent;
-    } else if (daysLeft <= 3) {
+    } else if (normalizedDaysLeft <= 3) {
       urgencyColor = Colors.orangeAccent;
     } else {
-      urgencyColor = isEvent ? Colors.grey : Colors.grey;
+      urgencyColor = Colors.grey;
     }
+
+    final displayText = normalizedDaysLeft == 0
+        ? 'HEUTE'
+        : (normalizedDaysLeft == 1 ? 'MORGEN' : '$normalizedDaysLeft');
 
     return Container(
       width: 50,
@@ -45,20 +48,16 @@ class UrgencyBadge extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            daysLeft < 0
-                ? "✓"
-                : (daysLeft == 0
-                    ? "HEUTE"
-                    : (daysLeft == 1 ? "MORGEN" : "$daysLeft")),
+            displayText,
             style: TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.bold,
-              fontSize: (daysLeft == 0 || daysLeft == 1) ? 10 : 18,
+              fontSize: (normalizedDaysLeft == 0 || normalizedDaysLeft == 1) ? 10 : 18,
             ),
           ),
-          if (daysLeft > 1)
+          if (normalizedDaysLeft > 1)
             const Text(
-              "TAGE",
+              'TAGE',
               style: TextStyle(
                   color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
             ),

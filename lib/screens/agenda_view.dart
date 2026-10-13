@@ -48,7 +48,6 @@ class AgendaView extends StatelessWidget {
         final entry = grouped.entries.elementAt(index);
         final date = entry.key;
         final dayEvents = entry.value;
-        final dayDiff = date.difference(today).inDays;
         final dow = DateFormat('E', 'de_DE').format(date);
 
         return Padding(
@@ -76,15 +75,6 @@ class AgendaView extends StatelessWidget {
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
                         color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _relativeText(dayDiff),
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w400,
-                        color: _relativeColor(dayDiff, cs),
                       ),
                     ),
                   ],
@@ -121,18 +111,4 @@ class AgendaView extends StatelessWidget {
     return grouped;
   }
 
-  String _relativeText(int dayDiff) {
-    if (dayDiff == 0) return 'heute';
-    if (dayDiff == 1) return 'morgen';
-    if (dayDiff == 2) return 'übermorgen';
-    if (dayDiff > 2) return 'in $dayDiff tagen';
-    if (dayDiff == -1) return 'gestern';
-    return '';
-  }
-
-  Color _relativeColor(int dayDiff, ColorScheme cs) {
-    if (dayDiff == 0) return const Color(0xFF2E7D32);
-    if (dayDiff == 1) return const Color(0xFF1565C0);
-    return cs.onSurfaceVariant;
-  }
 }

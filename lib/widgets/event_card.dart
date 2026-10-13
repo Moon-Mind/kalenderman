@@ -73,7 +73,6 @@ class EventCard extends StatelessWidget {
                   : UrgencyBadge(
                       date: event.start,
                       isEvent: true,
-                      isDone: event.isPast,
                       accentColor: event.calendarColor,
                     ),
             ),
