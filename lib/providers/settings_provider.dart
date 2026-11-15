@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/event_model.dart' show CalendarViewType;
 import '../models/settings_model.dart';
 import '../services/settings_service.dart';
