@@ -1,10 +1,10 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' as cupertino;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:home_widget/home_widget.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:provider/provider.dart';
 import 'providers/calendar_provider.dart';
@@ -53,7 +53,7 @@ class _KalendermanAppState extends State<KalendermanApp> {
             localizationsDelegates: const [
               GlobalMaterialLocalizations.delegate,
               GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
+              cupertino.GlobalCupertinoLocalizations.delegate,
             ],
             supportedLocales: const [
               Locale('de', 'DE'),

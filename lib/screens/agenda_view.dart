@@ -23,8 +23,6 @@ class AgendaView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
 
     final grouped = _groupEvents(events);
 
